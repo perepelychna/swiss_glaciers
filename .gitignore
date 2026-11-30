@@ -1,0 +1,25 @@
+# Dependencies and build output
+node_modules/
+dist/
+
+# Secrets and keys
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.claude/
+.cursor/
+.vscode/
+.idea/
+*.swp
+
+# Logs and caches
+*.log
+npm-debug.log*
+.vite/
+.cache/
