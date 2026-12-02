@@ -157,3 +157,38 @@ test('combined five-glacier timeline sums observed volumes and flags incomplete 
   assert.equal(timeline[0].observedCount, 3);
   assert.ok(timeline.every(d => d.observed));
 });
+
+test('screen 01 annual scales and glacier ice body on the shared macro cube', async () => {
+  const { annualScale, composition, iceVolume } = await import('../src/story-model.js');
+  const r = annualScale(zurich, 0), b = annualScale(zurich, 1), c = annualScale(zurich, 2);
+  close(r.volume, 95.63);
+  assert.equal(r.cubes.count, 1);
+  close(b.volume, 3825.2);
+  assert.equal(b.cubes.count, 40);
+  close(b.cubes.remainder, 0, 1e-6);
+  assert.equal(c.cubes.count, 46);
+  const { macroResidentYears } = await import('../src/story-model.js');
+  assert.equal(Math.round(macroResidentYears(zurich)), 9758);
+  // Volume–area scaling: 10 km² → 0.034 × 10^1.375 km³ of ice.
+  close(iceVolume(10).iceKm3, 0.034 * 10 ** 1.375);
+  const a = composition(glacierRecord(records, 'B36-26', 2025));
+  close(a.body.volume, iceVolume(a.area).ice * 0.9, 1);
+  assert.ok(a.body.cubes.count > 5000 && a.body.cubes.count < 20000, String(a.body.cubes.count));
+  assert.equal(a.winter.cubes.count + 0 > 0, true);
+});
+
+test('hover tower: fixed 5 × 5 footprint, layers of 25, centred', async () => {
+  const { TOWER_SIDE, gridSlot, tileSpan } = await import('../src/pile.js');
+  assert.equal(TOWER_SIDE, 5);
+  assert.equal(tileSpan(5), 4);
+  const first = gridSlot(0, 5), last = gridSlot(24, 5), next = gridSlot(25, 5);
+  assert.deepEqual([first.x, first.z, first.y], [-2, -2, 0]);
+  assert.deepEqual([last.x, last.z, last.y], [2, 2, 0]);
+  assert.equal(next.y, 1);
+  // Aletsch-sized body keeps every cube: the tower grows taller, never wider.
+  assert.equal(gridSlot(12_687, 5).y, Math.floor(12_687 / 25));
+  // Aletsch's 10 × 10 tower: plain rows, layers of 100.
+  assert.equal(tileSpan(10), 9);
+  assert.equal(gridSlot(100, 10).y, 1);
+  assert.equal(tileSpan(6), 5 + 0.45);
+});

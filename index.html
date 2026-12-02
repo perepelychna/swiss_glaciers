@@ -18,6 +18,14 @@
     <div id="stage" class="stage"></div>
     <div id="waterline" class="waterline" aria-hidden="true"></div>
     <div id="pile-labels" class="pile-labels" aria-hidden="true"></div>
+    <svg id="layer-leaders" class="layer-leaders" aria-hidden="true"></svg>
+    <div id="layer-notes" class="layer-notes" aria-hidden="true"></div>
+    <div class="view-controls" id="view-controls">
+      <span class="view-hint">Drag to orbit · pinch or Ctrl + scroll to zoom</span>
+      <button type="button" class="view-btn" data-zoom="0.8" aria-label="Zoom in">+</button>
+      <button type="button" class="view-btn" data-zoom="1.25" aria-label="Zoom out">−</button>
+      <button type="button" class="view-btn view-reset" id="view-reset" aria-label="Reset view">Reset view</button>
+    </div>
 
     <div class="top-mask" aria-hidden="true"></div>
     <header class="topnav glass">
@@ -25,15 +33,13 @@
       <a class="overview-link" href="./overview.html">Overview ↗</a>
     </header>
 
-    <button type="button" class="skip-explorer glass" data-skip="3">Skip to Explorer ↓</button>
+    <button type="button" class="skip-explorer glass" data-skip="1">Skip to Explorer ↓</button>
 
     <nav class="rail glass" aria-label="Story progress">
       <ol>
-        <li><button type="button" data-jump="0" aria-label="Chapter 01: One resident">01</button></li>
-        <li><button type="button" data-jump="1" aria-label="Chapter 02: One building">02</button></li>
-        <li><button type="button" data-jump="2" aria-label="Chapter 03: City of Zürich">03</button></li>
-        <li><button type="button" data-jump="3" aria-label="Chapter 04: One glacier">04</button></li>
-        <li><button type="button" data-jump="4" aria-label="Chapter 05: Five glaciers vs. Zürich">05</button></li>
+        <li><button type="button" data-jump="0" aria-label="Chapter 01: Annual urban water use">01</button></li>
+        <li><button type="button" data-jump="1" aria-label="Chapter 02: Glacier mass vs. seasonal change">02</button></li>
+        <li><button type="button" data-jump="2" aria-label="Chapter 03: Five Swiss glaciers vs. Zürich">03</button></li>
       </ol>
     </nav>
 
@@ -44,8 +50,8 @@
       <section class="chapter" id="ch1" data-chapter="0" aria-labelledby="ch1-title">
         <div class="hud">
           <div class="hud-head">
-            <p class="eyebrow">Chapter 01 / Individual · Zürich</p>
-            <h2 id="ch1-title">One resident</h2>
+            <p class="eyebrow">Chapter 01 / Zürich · per 365-day year</p>
+            <h2 id="ch1-title">Annual Urban Water Use</h2>
             <div class="hero"><p class="hero-num" id="ch1-hero"></p><button type="button" class="info" data-info="1" aria-label="Show the numbers behind this chapter" aria-describedby="tooltip">i</button></div>
             <p class="hero-cap" id="ch1-cap"></p>
             <p class="dek" id="ch1-dek"></p>
@@ -53,61 +59,15 @@
           </div>
           <div class="readout glass" id="ch1-readout" aria-live="polite"></div>
           <p class="alt-periods" id="ch1-alt"></p>
-          <p class="scroll-cue">Scroll to continue ↓ 02</p>
-        </div>
-      </section>
-
-      <section class="chapter" id="ch2" data-chapter="1" aria-labelledby="ch2-title">
-        <div class="hud">
-          <div class="hud-head">
-            <p class="eyebrow">Chapter 02 / Residential building</p>
-            <h2 id="ch2-title">One building</h2>
-            <div class="hero"><p class="hero-num" id="ch2-hero"></p><button type="button" class="info" data-info="2" aria-label="Show the numbers behind this chapter" aria-describedby="tooltip">i</button></div>
-            <p class="hero-cap" id="ch2-cap"></p>
-            <p class="dek" id="ch2-dek"></p>
-            <div class="controls" id="ch2-controls"></div>
-          </div>
-          <div class="side-panel glass" id="ch2-residents" aria-hidden="true"></div>
-          <div class="readout glass" id="ch2-readout" aria-live="polite"></div>
-          <p class="scroll-cue">Scroll to continue ↓ 03</p>
-        </div>
-      </section>
-
-      <section class="chapter" id="ch3" data-chapter="2" aria-labelledby="ch3-title">
-        <div class="hud">
-          <div class="hud-head">
-            <p class="eyebrow">Chapter 03 / City of Zürich · 365-day year</p>
-            <h2 id="ch3-title">City of Zürich</h2>
-            <div class="hero"><p class="hero-num" id="ch3-hero"></p><button type="button" class="info" data-info="3" aria-label="Show the numbers behind this chapter" aria-describedby="tooltip">i</button></div>
-            <p class="hero-cap" id="ch3-cap"></p>
-            <p class="dek" id="ch3-dek"></p>
-            <div class="controls" id="ch3-controls"></div>
-          </div>
-          <div class="readout glass" id="ch3-readout" aria-live="polite"></div>
-          <p class="scroll-cue">Scroll to continue ↓ 04</p>
-        </div>
-      </section>
-
-      <section class="chapter" id="ch4" data-chapter="3" aria-labelledby="ch4-title" hidden>
-        <div class="hud">
-          <div class="hud-head">
-            <p class="eyebrow">Chapter 04 / City vs. glacier · 2024/25</p>
-            <h2 id="ch4-title">City vs. glacier</h2>
-            <div class="hero"><p class="hero-num" id="ch4-hero"></p><button type="button" class="info" data-info="4" aria-label="Show the numbers behind this chapter" aria-describedby="tooltip">i</button></div>
-            <p class="hero-cap" id="ch4-cap"></p>
-            <p class="dek" id="ch4-dek"></p>
-            <div class="controls" id="ch4-controls"></div>
-          </div>
-          <div class="readout glass" id="ch4-readout" aria-live="polite"></div>
-          <div class="cta-row"><button type="button" class="cta" id="ch4-cta">Explore Seasonal Split ↓</button></div>
+          
         </div>
       </section>
 
       <section class="chapter" id="ch5" data-chapter="4" aria-labelledby="ch5-title">
         <div class="hud">
           <div class="hud-head">
-            <p class="eyebrow">Chapter 05 / Seasonal explorer · 1984/85–2024/25</p>
-            <h2 id="ch5-title">One glacier: Winter gain vs. summer melt</h2>
+            <p class="eyebrow">Chapter 02 / One glacier · 1984/85–2024/25</p>
+            <h2 id="ch5-title">Glacier Mass vs. Seasonal Change</h2>
             <div class="hero"><p class="hero-num" id="ch5-hero"></p><button type="button" class="info" data-info="5" aria-label="Show the numbers behind this chapter" aria-describedby="tooltip">i</button></div>
             <p class="hero-cap" id="ch5-cap"></p>
             <p class="dek" id="ch5-dek"></p>
@@ -132,8 +92,8 @@
       <section class="chapter" id="ch6" data-chapter="5" aria-labelledby="ch6-title">
         <div class="hud">
           <div class="hud-head">
-            <p class="eyebrow">Chapter 05 / Human use vs. glacier loss · one shared scale</p>
-            <h2 id="ch6-title">Five glaciers vs. Zürich’s annual water use</h2>
+            <p class="eyebrow">Chapter 03 / Human use vs. glacier mass · one shared scale</p>
+            <h2 id="ch6-title">Five Swiss Glaciers vs. Zürich’s Annual Water Use</h2>
             <div class="hero"><p class="hero-num" id="ch6-hero"></p><button type="button" class="info" data-info="6" aria-label="Show the numbers behind this chapter" aria-describedby="tooltip">i</button></div>
             <p class="hero-cap" id="ch6-cap"></p>
             <p class="dek" id="ch6-dek"></p>
@@ -161,7 +121,8 @@
           <li>Glacier mass balance: GLAMOS (2025), <a href="https://doi.org/10.18750/massbalance.2025.r2025">Swiss Glacier Mass Balance, release 2025</a>, fixed-date series (<code>massbalance_fixdate_2025_r2025.csv</code>). Years are hydrological years, labelled e.g. 2024/25 (ending 30 September 2025).</li>
           <li>Water volume = balance (mm w.e.) × glacier area (km²) × 1'000 m³. Water equivalent is not measured runoff.</li>
           <li>Zürich: 262 L per resident per day, municipality 261, 2023 (<code>KANTON_ZUERICH_469.csv</code>). Residents: <code>residents_cities_water_usage.csv</code> (452’421). Zürich’s annual use is an estimate (residents × 262 L × 365 days = 43.27M m³).</li>
-          <li>The building (10 residents per floor) and the mountain silhouette are illustrative. Years without an observation are shown as gaps, never as zero.</li>
+          <li>Total glacier ice is an estimate from each year’s observed area by volume–area scaling (V = 0.034 · A<sup>1.375</sup> km³, Bahr et al. 1997), shown as water equivalent at 900 kg/m³. It is not a measured thickness.</li>
+          <li>The building (40 residents, 10 per floor), the city grid and the mountain silhouette are illustrative. Years without an observation are shown as gaps, never as zero.</li>
         </ul>
         <p><a href="./overview.html">Glacier Data Overview ↗</a></p>
       </footer>

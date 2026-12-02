@@ -3,9 +3,11 @@
 // projects to one horizontal screen line (the equilibrium waterline).
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { pileExtent, pileSlots } from './pile.js';
+import { capSlots, gridSlot, pileExtent, pileSlots, tileSpan } from './pile.js';
 
-export const viewDir = new THREE.Vector3(0.515, 0.44, 0.736).normalize();
+// Home view: a steep isometric angle (45° azimuth, 40° elevation). Visitors can orbit away from it.
+const HOME_AZIMUTH = Math.PI / 4, HOME_ELEVATION = 40 * Math.PI / 180;
+export const viewDir = new THREE.Vector3(Math.cos(HOME_ELEVATION) * Math.sin(HOME_AZIMUTH), Math.sin(HOME_ELEVATION), Math.cos(HOME_ELEVATION) * Math.cos(HOME_AZIMUTH)).normalize();
 export const viewRight = new THREE.Vector3(viewDir.z, 0, -viewDir.x).normalize();
 export const viewUp = new THREE.Vector3().crossVectors(viewDir, viewRight).normalize();
 const horizontalBack = new THREE.Vector3(viewDir.x, 0, viewDir.z).normalize();
@@ -15,8 +17,10 @@ const gap = 1.045; // slot spacing relative to cube edge
 const hex = value => new THREE.Vector3(((value >> 16) & 255) / 255, ((value >> 8) & 255) / 255, (value & 255) / 255);
 
 export const palettes = {
-  urban: { top: 0x1e3a8a, left: 0x1e40af, right: 0x172554, edge: 0x60a5fa, opacity: 1, edgeWidth: 0.07 },
-  ice: { top: 0xffffff, left: 0xe0f2fe, right: 0x94a3b8, edge: 0xffffff, opacity: 1, edgeWidth: 0.07 },
+  // Urban water and glacier ice share one deep blue: the same resource.
+  urban: { top: 0x2563eb, left: 0x1d4ed8, right: 0x1e3a8a, edge: 0x93c5fd, opacity: 1, edgeWidth: 0.07 },
+  body: { top: 0x2563eb, left: 0x1d4ed8, right: 0x1e3a8a, edge: 0x93c5fd, opacity: 1, edgeWidth: 0.07 },
+  ice: { top: 0xf8fafc, left: 0xe0f2fe, right: 0x94a3b8, edge: 0xffffff, opacity: 1, edgeWidth: 0.07 },
   melt: { top: 0x38bdf8, left: 0x0ea5e9, right: 0x0284c7, edge: 0xbae6fd, opacity: 0.8, edgeWidth: 0.08 },
   building: { top: 0x1e3a8a, left: 0x172554, right: 0x0f1d45, edge: 0x60a5fa, opacity: 0.55, edgeWidth: 0.02, windows: 1 },
 };
@@ -39,6 +43,7 @@ const vertexShader = /* glsl */`
   }
 `;
 
+
 const fragmentShader = /* glsl */`
   uniform vec3 cTop;
   uniform vec3 cLeft;
@@ -55,8 +60,9 @@ const fragmentShader = /* glsl */`
   void main() {
     if (vAlpha < 0.01) discard;
     vec3 c = vFace < 0.5 ? cTop : (vFace < 1.5 ? cLeft : cRight);
-    float e = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y));
-    float edge = 1.0 - smoothstep(edgeWidth * 0.35, edgeWidth, e);
+    // Hairline edge: about one screen pixel wide whatever the cube's size (fwidth = UV per pixel).
+    vec2 d = min(vUv, 1.0 - vUv) / max(fwidth(vUv), vec2(1e-5));
+    float edge = (1.0 - smoothstep(0.0, 1.0, min(d.x, d.y))) * 0.35 / 0.9;
     if (windows > 0.5 && vFace > 0.5) {
       float wx = fract(vUv.x * 5.0);
       if (wx > 0.3 && wx < 0.7 && vUv.y > 0.3 && vUv.y < 0.72) c = mix(c, cEdge, 0.45);
@@ -154,6 +160,10 @@ class Pile {
     this.ripples = null;
     this.shape = null;
     this.drip = true;
+    this.offset = 0; // first slot of the shape (white winter cubes continue on top of the ice body)
+    this.grid = null; // { side, start } counting grid used while aligned
+    this.align = 0;
+    this.alignTarget = 0;
     this.ensure(64);
   }
 
@@ -190,6 +200,14 @@ class Pile {
     if (spec.dir) this.dir = spec.dir;
     const shape = spec.shape ?? shapeOf(this.kind, this.dir);
     if (shape !== this.shape) { this.shape = shape; this.slots = []; this.dirty = true; }
+    const offset = spec.offset ?? 0;
+    if (offset !== this.offset) { this.offset = offset; this.slots = []; this.dirty = true; }
+    this.grid = spec.grid ?? null;
+    this.ringRadius = spec.ringRadius ?? 0; // rings sized to the glacier body above, not just the meltwater
+    this.fixedAlign = Boolean(spec.aligned && this.grid);
+    if (this.fixedAlign) this.alignTarget = 1;
+    if (Boolean(spec.cap) !== Boolean(this.cap)) { this.cap = Boolean(spec.cap); this.slots = []; this.dirty = true; }
+    if (!this.grid) this.alignTarget = 0;
     this.drip = spec.drip !== false;
     this.depth = spec.depth ?? 0;
     this.interactive = Boolean(spec.interactive);
@@ -205,7 +223,10 @@ class Pile {
       this.dim = this.dimTarget;
     }
     this.length = Math.max(this.length, count);
-    if (this.slots.length < this.length) this.slots = pileSlots(this.length, this.shape ?? shapeOf(this.kind, this.dir));
+    if (this.slots.length < this.length) {
+      const shape = this.shape ?? shapeOf(this.kind, this.dir);
+      this.slots = this.cap ? capSlots(this.offset, this.length, shape) : pileSlots(this.offset + this.length, shape).slice(this.offset);
+    }
     this.dirty = true;
   }
 
@@ -221,6 +242,9 @@ class Pile {
     const highlight = approach(this.highlight, this.highlightTarget, 10, dt);
     const dim = reduced ? this.dimTarget : approach(this.dim, this.dimTarget, 6, dt);
     this.highlight = highlight; this.dim = dim;
+    const align = reduced ? this.alignTarget : approach(this.align, this.alignTarget, 5.5, dt);
+    if (Math.abs(align - this.align) > 1e-5) changed = true;
+    this.align = Math.abs(align - this.alignTarget) < 1e-3 ? this.alignTarget : align;
     this.material.uniforms.highlight.value = highlight;
     this.material.uniforms.dim.value = dim;
 
@@ -240,8 +264,8 @@ class Pile {
     }
     while (this.length > this.count && progress[this.length - 1] <= 0) this.length--;
 
-    const drip = this.drip && this.kind === 'melt' && this.dir < 0 && this.count > 3;
-    this.updateRipples(time, reduced, drip, this.count > 0 && this.kind !== 'building');
+    const drip = this.drip && this.kind === 'melt' && this.dir < 0 && this.count > 3 && this.align < 0.995;
+    this.updateRipples(time, reduced, drip, this.count > 0 && this.kind !== 'building' && !this.offset);
     if (!changed && !drip) return;
     this.dirty = false;
     this.write(time, reduced, drip);
@@ -273,8 +297,8 @@ class Pile {
         return ring;
       });
     }
-    const e = pileExtent(Math.max(1, this.count), this.shape ?? shapeOf(this.kind, this.dir));
-    const radius = (Math.max(e.maxX - e.minX, e.maxZ - e.minZ) / 2 + 1) * this.edge * gap;
+    const e = pileExtent(Math.max(1, this.offset + this.count), this.shape ?? shapeOf(this.kind, this.dir));
+    const radius = Math.max((Math.max(e.maxX - e.minX, e.maxZ - e.minZ) / 2 + 1) * this.edge * gap, this.ringRadius * 0.62);
     const base = viewRight.clone().multiplyScalar(this.u).addScaledVector(horizontalBack, -this.depth);
     // Soft luminous glow where the pile meets the 0 m³ plane.
     this.glow.visible = contact;
@@ -304,8 +328,15 @@ class Pile {
     const alpha = this.mesh.geometry.getAttribute('aAlpha');
     let maxLayer = 1;
     if (split < 1) for (let i = 0; i < this.count; i++) maxLayer = Math.max(maxLayer, this.slots[i].y + 1);
+    const al = this.grid ? ease(this.align) : 0;
     for (let i = 0; i < this.length; i++) {
-      const slot = this.slots[i];
+      let slot = this.slots[i];
+      if (al > 0) {
+        // Hover: the sculpted mound settles into a countable rectilinear grid (positions only).
+        const g = gridSlot(this.grid.start + i, this.grid.side);
+        g.x += this.grid.ox ?? 0; g.z += this.grid.oz ?? 0;
+        slot = { x: slot.x + (g.x - slot.x) * al, y: slot.y + (g.y - slot.y) * al, z: slot.z + (g.z - slot.z) * al };
+      }
       const p = ease(Math.max(0, Math.min(1, this.progress[i])));
       // Every cube stays a rigid, uniform unit cube: only position and opacity ever change.
       const s = Math.max(p, 1e-4) * size;
@@ -321,9 +352,11 @@ class Pile {
       }
       if (i >= this.count - dripCount && i < this.count) {
         // Lowest meltwater cubes detach as intact cubes, sink and fade out, then return.
+        // Drift eases out as the pile settles into its counting grid on hover.
+        const still = 1 - al;
         const phase = reduced ? 0.25 : (time * 0.22 + i * 0.618) % 1;
-        y -= sp * (0.2 + 2.6 * phase) * split;
-        a *= reduced ? 0.8 : Math.max(0, 1 - phase) * (phase < 0.08 ? phase / 0.08 : 1);
+        y -= sp * (0.2 + 2.6 * phase) * split * still;
+        a *= 1 - still * (1 - (reduced ? 0.8 : Math.max(0, 1 - phase) * (phase < 0.08 ? phase / 0.08 : 1)));
       }
       alpha.array[i] = a;
       const o = i * 16;
@@ -343,9 +376,9 @@ class Pile {
 }
 
 // Bounds in view coordinates (along viewRight, along viewUp) for framing.
-export function pileBounds({ kind, count, edge, u = 0, dir = 1, depth = 0, shape = null, drip = true }) {
+export function pileBounds({ kind, count, edge, u = 0, dir = 1, depth = 0, shape = null, drip = true, offset = 0 }) {
   if (!count) return null;
-  const e = pileExtent(count, shape ?? shapeOf(kind, dir));
+  const e = pileExtent(offset + count, shape ?? shapeOf(kind, dir));
   const sp = edge * gap;
   const xs = [(e.minX - 0.5) * sp, (e.maxX + 0.5) * sp];
   const zs = [(e.minZ - 0.5) * sp, (e.maxZ + 0.5) * sp];
@@ -354,21 +387,38 @@ export function pileBounds({ kind, count, edge, u = 0, dir = 1, depth = 0, shape
   return boxBounds(viewRight.clone().multiplyScalar(u).addScaledVector(horizontalBack, -depth), xs, ys, zs);
 }
 
+// Bounds of a pile's hover tower (its counting grid), so the frame keeps the whole tower in view.
+// `flat` keeps only the footprint (one layer): a resting tower reserves its width, not its height.
+export function towerBounds({ count, edge, u = 0, dir = 1, depth = 0, grid = null, flat = false }) {
+  if (!count || !grid) return null;
+  const sp = edge * gap;
+  const half = (tileSpan(grid.side) / 2 + 0.5) * sp;
+  const layers = flat ? 1 : Math.ceil((grid.start + count) / (grid.side * grid.side));
+  const ys = dir > 0 ? [0, layers * sp] : [-layers * sp, 0];
+  const ox = (grid.ox ?? 0) * sp, oz = (grid.oz ?? 0) * sp;
+  return boxBounds(viewRight.clone().multiplyScalar(u).addScaledVector(horizontalBack, -depth), [ox - half, ox + half], ys, [oz - half, oz + half]);
+}
+
 function boxBounds(origin, xs, ys, zs) {
   let l = Infinity, r = -Infinity, b = Infinity, t = -Infinity;
   const v = new THREE.Vector3();
+  const min = new THREE.Vector3(Infinity, Infinity, Infinity), max = new THREE.Vector3(-Infinity, -Infinity, -Infinity);
   for (const x of xs) for (const y of ys) for (const z of zs) {
     v.set(origin.x + x, origin.y + y, origin.z + z);
+    min.min(v); max.max(v);
     const a = v.dot(viewRight), c = v.dot(viewUp);
     l = Math.min(l, a); r = Math.max(r, a); b = Math.min(b, c); t = Math.max(t, c);
   }
-  return { l, r, b, t };
+  return { l, r, b, t, min, max };
 }
 
 function union(list) {
   const valid = list.filter(Boolean);
   if (!valid.length) return null;
-  return valid.reduce((a, c) => ({ l: Math.min(a.l, c.l), r: Math.max(a.r, c.r), b: Math.min(a.b, c.b), t: Math.max(a.t, c.t) }));
+  return valid.reduce((a, c) => ({
+    l: Math.min(a.l, c.l), r: Math.max(a.r, c.r), b: Math.min(a.b, c.b), t: Math.max(a.t, c.t),
+    min: a.min && c.min ? a.min.clone().min(c.min) : a.min ?? c.min, max: a.max && c.max ? a.max.clone().max(c.max) : a.max ?? c.max,
+  }));
 }
 
 function makePerson(renderer) {
@@ -556,6 +606,20 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
     floors.push(mesh);
   }
 
+  // City grid (screen 01, City of Zürich): an illustrative 4 × 4 block of translucent buildings.
+  const city = new THREE.Group();
+  scene.add(city);
+  const cityState = { p: 0, target: 0, u: 0, edge: 1 };
+  const cityBlocks = [];
+  for (let i = 0; i < 16; i++) {
+    const mesh = new THREE.Mesh(solidGeometry, floorMaterial);
+    const n = Math.sin(i * 12.9898 + 4.1) * 43758.5453;
+    mesh.userData.h = 0.5 + (n - Math.floor(n)) * 1.4;
+    mesh.visible = false;
+    city.add(mesh);
+    cityBlocks.push(mesh);
+  }
+
   const valley = makeValley();
   scene.add(valley);
 
@@ -578,6 +642,9 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
   let columnCentres = []; // u of each column centre in columns mode
   let initialised = false;
   const zoom = { value: 1, target: 1 };
+  // Orbit: yaw/pitch away from the home view about the frame's pivot on the 0 m³ plane, plus a user zoom.
+  const orbit = { yaw: 0, pitch: 0, zoom: 1, yawT: 0, pitchT: 0, zoomT: 1 };
+  const minElevation = -70 * Math.PI / 180, maxElevation = 88 * Math.PI / 180;
   const glass = { u: 0, target: null };
   const listeners = [];
 
@@ -589,6 +656,11 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
   }
 
   // Fit the content into the safe rectangle (NDC) with the waterline at a fixed NDC height.
+  // Towers are framed in full only while aligned (hovered, or fixed like the building): the camera
+  // zooms out to keep every cube of the 5 × 5 tower in view instead of widening the footprint.
+  let alignedIds = new Set();
+  const towerOf = (p, extra = {}) => (p.frameTower ? towerBounds({ ...p, ...extra, flat: !(p.aligned || alignedIds.has(p.id)) }) : null);
+
   function layout(keepPiles = false) {
     const aspect = size.width / size.height;
     const safe = spec.safe;
@@ -607,14 +679,15 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
       const columnBox = Array.from({ length: count }, () => null);
       const boxes = [];
       for (const p of columnPiles) {
-        const b = pileBounds({ ...p, u: 0 });
+        const b = union([pileBounds({ ...p, u: 0 }), towerOf(p, { u: 0 })]);
         if (!b) continue;
         boxes.push(b);
         columnBox[p.column] = union([columnBox[p.column], b]);
       }
       const all = union(boxes);
       const minWidth = spec.columns.minSpacing ?? 0;
-      const widths = columnBox.map(b => Math.max(b ? b.r - b.l : 0, minWidth * 0.7));
+      // An unobserved glacier keeps a readable slot for its name and 'No data' tag.
+      const widths = columnBox.map(b => (b ? Math.max(b.r - b.l, minWidth * 0.7) : minWidth * 1.6));
       const gutter = Math.max(minWidth * 0.5, Math.max(...widths) * 0.16);
       const lead = spec.columns.leadGap ? gutter * spec.columns.leadGap : 0; // extra space after column 0 (divider)
       const need = widths.reduce((a, w) => a + w, 0) + gutter * count + lead;
@@ -630,8 +703,12 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
       }
       target = { cx: -((safe.x0 + safe.x1) / 2) * halfH * aspect, halfH, yW };
     } else {
-      const boxes = spec.piles.map(p => pileBounds(p));
+      const boxes = spec.piles.map(p => union([pileBounds(p), towerOf(p)]));
       if (spec.person) boxes.push(boxBounds(viewRight.clone().multiplyScalar(spec.person.u), [-0.6, 0.6], [0, 1.75], [-0.6, 0.6]));
+      if (spec.city) {
+        const w = spec.city.edge * 4.6;
+        boxes.push(boxBounds(viewRight.clone().multiplyScalar(spec.city.u), [-w, w], [0, spec.city.edge * 2], [-w, w]));
+      }
       if (spec.building) {
         const { u, floors: n } = spec.building;
         const { width, depth, height } = buildingState;
@@ -667,6 +744,8 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
     if (spec.person) personState.u = spec.person.u;
     buildingState.floors = spec.building?.floors ?? 0;
     if (spec.building) buildingState.uTarget = spec.building.u;
+    cityState.target = spec.city ? 1 : 0;
+    if (spec.city) { cityState.u = spec.city.u; cityState.edge = spec.city.edge; }
     if (spec.valley) Object.assign(valleyState, spec.valley, { target: 1 });
     else valleyState.target = 0;
     if (instant || !initialised) {
@@ -682,15 +761,24 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
   function updateCamera() {
     const aspect = size.width / size.height;
     // Scroll zoom scales the view about the point where the waterline meets the frame centre.
-    const h = frame.halfH * zoom.value;
+    const h0 = frame.halfH * zoom.value;
+    const h = h0 * orbit.zoom;
     const halfW = h * aspect;
     camera.left = -halfW; camera.right = halfW; camera.top = h; camera.bottom = -h;
     const distance = frame.halfH * 40 + 50;
     camera.near = 0.001 * frame.halfH;
     camera.far = distance * 2;
-    const cy = -frame.yW * h;
-    camera.position.copy(viewRight).multiplyScalar(frame.cx).addScaledVector(viewUp, cy).addScaledVector(viewDir, distance);
-    camera.lookAt(camera.position.clone().sub(viewDir));
+    // Pivot: the frame centre on the 0 m³ line; the window is shifted so the line sits at NDC yW.
+    const pivot = viewRight.clone().multiplyScalar(frame.cx);
+    const el = Math.max(minElevation, Math.min(maxElevation, HOME_ELEVATION + orbit.pitch));
+    const az = HOME_AZIMUTH + orbit.yaw;
+    const dir = new THREE.Vector3(Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az));
+    camera.up.set(0, 1, 0);
+    camera.position.copy(pivot).addScaledVector(dir, distance);
+    camera.lookAt(pivot);
+    // Keep the waterline where the layout put it: shift the window, not the pivot.
+    const shift = frame.yW * h;
+    camera.top = h - shift; camera.bottom = -h - shift;
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
   }
@@ -716,21 +804,50 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
     return { x: (v.x + 1) / 2 * size.width, y: (1 - v.y) / 2 * size.height };
   }
 
+  // Screen box of a pile (or its tower while aligned), from its world-space corners: works at any orbit.
+  function screenOf(box, dir) {
+    if (!box) return null;
+    let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
+    const v = new THREE.Vector3();
+    for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) {
+      const p = project(v.set(x, y, z));
+      left = Math.min(left, p.x); right = Math.max(right, p.x); top = Math.min(top, p.y); bottom = Math.max(bottom, p.y);
+    }
+    const cx = (box.min.x + box.max.x) / 2, cz = (box.min.z + box.max.z) / 2;
+    const up = project(v.set(cx, box.max.y, cz)), down = project(v.set(cx, box.min.y, cz));
+    return { centre: (left + right) / 2, bottom, top, tip: dir > 0 ? { x: up.x, y: top } : { x: down.x, y: bottom }, left, right };
+  }
+
   function pileScreen(id) {
     const item = piles.get(id);
     if (!item || !item.count) return null;
-    const b = pileBounds({ kind: item.kind, count: item.count, edge: item.edge, u: item.u, dir: item.dir, depth: item.depth, shape: item.shape, drip: item.drip });
-    const mid = (b.l + b.r) / 2;
-    const at = (a, c) => project(viewRight.clone().multiplyScalar(a).addScaledVector(viewUp, c));
-    const bottom = at(mid, b.b), top = at(mid, b.t);
-    return {
-      centre: bottom.x,
-      bottom: bottom.y,
-      top: top.y,
-      tip: item.dir > 0 ? top : bottom,
-      left: at(b.l, 0).x,
-      right: at(b.r, 0).x,
-    };
+    let b = pileBounds({ kind: item.kind, count: item.count, edge: item.edge, u: item.u, dir: item.dir, depth: item.depth, shape: item.shape, drip: item.drip, offset: item.offset });
+    // While a pile stands as its counting tower, labels and hit areas follow the tower.
+    if (item.grid && item.align > 0.5) b = union([b, towerBounds({ count: item.count, edge: item.edge, u: item.u, dir: item.dir, depth: item.depth, grid: item.grid })]);
+    return screenOf(b, item.dir);
+  }
+
+  // One part of a hover tower (its own layers only): the point on the tower's right edge at the
+  // middle of those layers, for annotation leader lines. Null unless the pile has a counting grid.
+  function layerScreen(id) {
+    const item = piles.get(id);
+    if (!item || !item.count || !item.grid) return null;
+    const { side, start = 0 } = item.grid;
+    const sp = item.edge * gap, per = side * side;
+    const l0 = Math.floor(start / per), l1 = Math.ceil((start + item.count) / per);
+    const ys = item.dir > 0 ? [l0 * sp, l1 * sp] : [-l1 * sp, -l0 * sp];
+    const half = (tileSpan(side) / 2 + 0.5) * sp;
+    const ox = (item.grid.ox ?? 0) * sp, oz = (item.grid.oz ?? 0) * sp;
+    const o = viewRight.clone().multiplyScalar(item.u).addScaledVector(horizontalBack, -item.depth);
+    const v = new THREE.Vector3();
+    let anchorR = null, anchorL = null, left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
+    for (const x of [ox - half, ox + half]) for (const z of [oz - half, oz + half]) {
+      const mid = project(v.set(o.x + x, (ys[0] + ys[1]) / 2, o.z + z));
+      if (!anchorR || mid.x > anchorR.x) anchorR = mid;
+      if (!anchorL || mid.x < anchorL.x) anchorL = mid;
+      for (const y of ys) { const p = project(v.set(o.x + x, y, o.z + z)); left = Math.min(left, p.x); right = Math.max(right, p.x); top = Math.min(top, p.y); bottom = Math.max(bottom, p.y); }
+    }
+    return { anchorR, anchorL, left, right, top, bottom, align: item.align };
   }
 
   function waterlineY() {
@@ -751,6 +868,15 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
     for (const item of piles.values()) item.highlightTarget = item.id === id ? 1 : 0;
   }
 
+  // Piles listed here move into their counting grids; all others return to their mounds.
+  function setAligned(ids = []) {
+    const set = new Set(ids);
+    for (const item of piles.values()) item.alignTarget = item.fixedAlign || (item.grid && set.has(item.id)) ? 1 : 0;
+    const changed = set.size !== alignedIds.size || [...set].some(id => !alignedIds.has(id));
+    alignedIds = set;
+    if (changed && spec) layout(true);
+  }
+
   let last = performance.now();
   let running = true;
   function tick(now) {
@@ -764,6 +890,9 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
     frame.halfH = Math.exp(Math.log(frame.halfH) + (Math.log(target.halfH) - Math.log(frame.halfH)) * k);
     frame.yW += (target.yW - frame.yW) * k;
     zoom.value = reduced ? zoom.target : approach(zoom.value, zoom.target, 8, dt);
+    orbit.yaw = reduced ? orbit.yawT : approach(orbit.yaw, orbit.yawT, 14, dt);
+    orbit.pitch = reduced ? orbit.pitchT : approach(orbit.pitch, orbit.pitchT, 14, dt);
+    orbit.zoom = reduced ? orbit.zoomT : Math.exp(approach(Math.log(orbit.zoom), Math.log(orbit.zoomT), 10, dt));
     updateCamera();
 
     for (const item of piles.values()) item.update(dt, t, reduced);
@@ -785,6 +914,16 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
       mesh.position.set(0, (i + 0.5) * height + (1 - p) * height * 2.5, 0);
     });
 
+    cityState.p = reduced ? cityState.target : approach(cityState.p, cityState.target, 5, dt);
+    city.position.copy(viewRight).multiplyScalar(cityState.u);
+    cityBlocks.forEach((mesh, i) => {
+      const e = cityState.edge, p = cityState.p;
+      mesh.visible = p > 0.01;
+      const h = mesh.userData.h * e * Math.max(p, 1e-3);
+      mesh.scale.set(e * 1.5, h, e * 1.5);
+      mesh.position.set(((i % 4) - 1.5) * e * 2.3, h / 2, (Math.floor(i / 4) - 1.5) * e * 2.3);
+    });
+
     valleyState.opacity = reduced ? valleyState.target : approach(valleyState.opacity, valleyState.target, 4, dt);
     valley.visible = valleyState.opacity > 0.01;
     valley.material.opacity = valleyState.opacity * 0.22;
@@ -798,6 +937,41 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
     requestAnimationFrame(tick);
   }
 
+  // Orbit controls: drag to orbit (any direction), pinch or Ctrl/⌘ + scroll to zoom, double-click
+  // to return home. Plain scrolling still moves the story. Touch drags orbit horizontally only, so
+  // vertical swipes keep scrolling the page.
+  const drag = { id: null, x: 0, y: 0, moved: false, touch: false, last: 0 };
+  const canvas = renderer.domElement;
+  canvas.style.touchAction = 'pan-y';
+  host.addEventListener('pointerdown', event => {
+    if (event.button !== 0) return;
+    Object.assign(drag, { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false, touch: event.pointerType === 'touch' });
+  });
+  window.addEventListener('pointermove', event => {
+    if (drag.id !== event.pointerId) return;
+    const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+    if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+    if (!drag.moved) { drag.moved = true; host.classList.add('orbiting'); try { host.setPointerCapture(event.pointerId); } catch { /* ignore */ } }
+    drag.x = event.clientX; drag.y = event.clientY;
+    orbit.yawT -= dx * 0.008;
+    if (!drag.touch) orbit.pitchT = Math.max(minElevation - HOME_ELEVATION, Math.min(maxElevation - HOME_ELEVATION, orbit.pitchT + dy * 0.006));
+  });
+  const endDrag = event => {
+    if (drag.id !== event.pointerId) return;
+    if (drag.moved) drag.last = performance.now();
+    drag.id = null;
+    host.classList.remove('orbiting');
+  };
+  window.addEventListener('pointerup', endDrag);
+  window.addEventListener('pointercancel', endDrag);
+  host.addEventListener('wheel', event => {
+    if (!event.ctrlKey && !event.metaKey) return;
+    event.preventDefault();
+    orbit.zoomT = Math.max(0.25, Math.min(6, orbit.zoomT * Math.exp(event.deltaY * 0.004)));
+  }, { passive: false });
+  host.addEventListener('dblclick', () => resetView());
+  function resetView() { orbit.yawT = 0; orbit.pitchT = 0; orbit.zoomT = 1; }
+
   new ResizeObserver(resize).observe(host);
   resize();
   requestAnimationFrame(tick);
@@ -808,7 +982,14 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
     setSplit: (ids, value) => { for (const id of ids) piles.get(id)?.setSplit(value); },
     pick,
     setHighlight,
+    setAligned,
     pileScreen,
+    layerScreen,
+    resetView,
+    zoomBy: f => { orbit.zoomT = Math.max(0.25, Math.min(6, orbit.zoomT * f)); },
+    // True while the pointer is dragging the view, and just after (so the release isn't a click).
+    get dragging() { return drag.moved && drag.id != null || performance.now() - drag.last < 250; },
+    get orbited() { return Math.abs(orbit.yawT) > 0.01 || Math.abs(orbit.pitchT) > 0.01 || Math.abs(Math.log(orbit.zoomT)) > 0.01; },
     columnU: i => (spec?.columns ? columnCentres[i] ?? null : null),
     pointScreen: (u, y) => {
       const p = project(viewRight.clone().multiplyScalar(u).add(new THREE.Vector3(0, y, 0)));

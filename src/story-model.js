@@ -178,3 +178,46 @@ export function combinedTimeline(records, range = window) {
   }
   return out;
 }
+
+// Total glacier ice, estimated from the observed area by volume–area scaling
+// (Bahr et al. 1997; c = 0.034 km^(3−2γ), γ = 1.375), shown as water equivalent
+// (ice density 900 kg/m³) so it shares the cube with urban water and seasonal balances.
+export const volumeArea = { c: 0.034, gamma: 1.375, iceDensity: 900 };
+export const annualResidents = 40; // the illustrative building on screen 01
+
+export function iceVolume(areaKm2) {
+  if (areaKm2 == null || !(areaKm2 > 0)) return null;
+  const iceKm3 = volumeArea.c * areaKm2 ** volumeArea.gamma;
+  const ice = iceKm3 * 1e9; // m³ of ice
+  return { iceKm3, ice, volume: ice * volumeArea.iceDensity / 1000 };
+}
+
+// Ice body, winter gain and summer melt of one glacier-year on one cube unit.
+export function composition(record, unit = macroUnit) {
+  if (!record || record.annual == null) return null;
+  const body = iceVolume(record.area);
+  const s = seasonal(record, null, unit);
+  return { ...s, body: { ...body, cubes: quantify(body.volume, unit) } };
+}
+
+// Screen 01: one resident, one building or the whole city, per 365-day year.
+// Human-scale unit: one cube is one resident's 365-day water use (95.63 m³ in Zürich).
+export function residentYear(city) {
+  return cityVolume(city, 365, 1);
+}
+
+// Macro cube of screens 02–03 expressed in resident-years (≈ 9'758 for Zürich).
+export function macroResidentYears(city) {
+  return macroUnit / residentYear(city);
+}
+
+export function annualScale(city, scale) {
+  const unit = residentYear(city);
+  if (scale === 0) return { scale, residents: 1, volume: unit, cubes: quantify(unit, unit) };
+  if (scale === 1) {
+    const volume = cityVolume(city, 365, annualResidents);
+    return { scale, residents: annualResidents, floors: annualResidents / residentsPerFloor, volume, cubes: quantify(volume, unit) };
+  }
+  const volume = cityVolume(city, 365);
+  return { scale, residents: city.residents, volume, cubes: quantify(volume, macroUnit) };
+}
