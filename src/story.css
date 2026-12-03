@@ -619,12 +619,8 @@ body[data-position="1"]:not(.at-sources) .skip-explorer { opacity: 1; visibility
 .tooltip:has(.legend-rows) { width: max-content; max-width: min(440px, calc(100vw - 24px)); }
 @media (max-width: 760px) { .arena-gap-tag { display: none; } }
 
-/* ══ v15: persistent colour legend (screens 02–03) ══ */
 .tooltip { transition: opacity 0.25s ease; }
-.tooltip.resting .legend-rows b { font-weight: 400; color: var(--ink-2, #94a3b8); text-align: left; }
-.tooltip.resting .legend-rows span { color: var(--t-title, #f8fafc); font-weight: 500; }
 body.at-sources .tooltip { opacity: 0; visibility: hidden; }
-@media (max-width: 760px) { .tooltip.resting { display: none; } }
 
 /* v18: orbit controls and layer annotations */
 .stage { cursor: grab; }
@@ -688,9 +684,50 @@ body.orbited .waterline, body.orbited .arena-divider { opacity: 0 !important; tr
 .intro-lede.small { font-size: 16px; }
 .intro-cue { position: fixed; z-index: 4; left: var(--pad, 56px); bottom: 28px; margin: 0; font-size: 12px; color: #cbd5e1; transition: opacity 0.4s; }
 .intro-cue span { margin-left: 12px; }
-body.in-intro .rail, body.in-intro .skip-explorer, body.in-intro .waterline, body.in-intro #tooltip.resting { opacity: 0; pointer-events: none; }
+body.in-intro .rail, body.in-intro .skip-explorer, body.in-intro .waterline { opacity: 0; pointer-events: none; }
 .rail, .skip-explorer { transition: opacity 0.4s; }
 
 /* v22: orbit is off in the intro and on the resident's step of screen 01 */
 body.controls-off .view-controls { opacity: 0; pointer-events: none; transition: opacity 0.3s; }
 .view-controls { transition: opacity 0.3s; }
+
+/* v23: cube legend in its own column left of the rail (wide screens) */
+.cube-legend { position: fixed; z-index: 3; overflow: hidden auto; scrollbar-width: thin; opacity: 0; visibility: hidden; pointer-events: none;
+  padding-top: 14px; border-top: 1px solid rgba(148, 197, 220, 0.3); color: #a9b8c4; font-size: 13px; line-height: 1.4; transition: opacity 0.35s ease, visibility 0.35s; }
+.cube-legend.on { opacity: 1; visibility: visible; pointer-events: auto; }
+body.at-sources .cube-legend { opacity: 0; visibility: hidden; pointer-events: none; }
+.cube-legend p { margin: 0; }
+.cl-unit { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 16px; align-items: center; }
+.cl-cube { width: 52px; height: 52px; }
+.cl-cube path { transition: fill 0.25s ease; }
+.tone-melt .top { fill: #6fe0f5; } .tone-melt .left { fill: #1f7a99; } .tone-melt .right { fill: #38b8d8; }
+.tone-body .top { fill: #60a5fa; } .tone-body .left { fill: #1e40af; } .tone-body .right { fill: #2563eb; }
+.tone-winter .top { fill: #ffffff; } .tone-winter .left { fill: #94a3b8; } .tone-winter .right { fill: #d5e1ec; }
+.story-body .cl-kicker, .story-body .cl-mono, .story-body .cl-grid { font-family: 'JetBrains Mono', ui-monospace, monospace !important; }
+.cl-kicker { font-size: 10px; font-weight: 500; letter-spacing: 0.1em; line-height: 1.45; text-transform: uppercase; }
+.story-body .cl-num, .story-body .cl-total { font-family: 'Instrument Serif', Georgia, serif !important; color: #f1f5f9; white-space: nowrap; }
+.cl-num { font-size: 30px; line-height: 1.1; }
+.cl-mono { font-size: 12px; color: #7dd3fc; white-space: nowrap; }
+.cl-text, .cl-subject { margin-top: 12px !important; }
+.cl-name { color: #f1f5f9; font-size: 14px; font-weight: 600; }
+.cl-name span { margin-left: 4px; color: #a9b8c4; font-size: 12px; font-weight: 400; }
+.cl-total { font-size: 26px; line-height: 1.15; }
+.cl-grid { margin-top: 8px !important; font-size: 11px; color: #7dd3fc; }
+.cl-rows { list-style: none; margin: 12px 0 0; padding: 12px 0 0; border-top: 1px solid rgba(148, 197, 220, 0.3); display: grid; gap: 9px; }
+.cl-rows li { display: grid; grid-template-columns: 13px minmax(0, 1fr); column-gap: 11px; align-items: center; color: #f1f5f9; font-size: 14px; line-height: 1.3; }
+.cl-rows b { grid-column: 2; color: #a9b8c4; font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.cl-rows li.on b { color: #f1f5f9; }
+.cl-rows .sw { width: 13px; height: 13px; margin: 0; }
+.cl-rows .sw.body { background: #2563eb; }
+.cl-rows .sw.winter { background: #e2ecf5; }
+.cl-rows .sw.melt { background: #38b8d8; }
+.cl-rows .sw.empty { border: 1px solid #93c5fd; }
+.cube-legend details { margin-top: 14px; }
+.cube-legend summary { cursor: pointer; }
+.cube-legend summary:hover { color: #f1f5f9; }
+.cube-legend details p { margin-top: 6px; font-size: 12px; }
+/* The legend holds the numbers; the labels beside a raised tower only name its layers. */
+body.has-legend .layer-note .ln-value { display: none; }
+body.has-legend .chapter .bottom-row { right: var(--legend-clear); }
+/* Screen 02: controls stay in a left column, clear of the raised tower in the middle. */
+body.has-legend #ch5 .controls { max-width: 400px; }

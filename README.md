@@ -17,11 +17,11 @@
 Use Node.js 22.12 or newer. From the project root, run:
 
 ```sh
-npm install
-npm run dev
+
 ```
 
-Open the address printed by Vite. The main route (`/`) is a six-chapter, two-axis scrollytelling story on a full-bleed orthographic Three.js stage:
+Open the address npm install
+npm run devprinted by Vite. The main route (`/`) is a six-chapter, two-axis scrollytelling story on a full-bleed orthographic Three.js stage:
 
 1. **Individual** (1 cube = one day of one Zürich resident, 0.262 m³), 2. **Building** (40–80 residents, 1 cube = 20 m³), 3. **City** (five cities, 1 cube = 34'560 m³), 4. **City vs. Glacier** (2024/25 net loss, 1 macro cube = 27 city cubes = 933'120 m³), 5. **Seasonal explorer** (Aletsch, Rhône, Findelen, Silvretta, Gries) (white winter ice above the 0 m³ waterline, cyan summer melt below, D3 year scrubber for 1984/85–2024/25 with hatched gaps), 6. **5-glacier arena** (shared scale, Volume or Specific Balance view).
 

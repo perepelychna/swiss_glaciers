@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { capSlots, gridSlot, pileExtent, pileSlots, tileSpan } from './pile.js';
 import { createTerrain } from './terrain.js';
+import { gridPhase, gridWeights, snapToGrid, visibleSquare } from './floor-grid.js';
 
 // Home view: a steep isometric angle (45° azimuth, 40° elevation). Visitors can orbit away from it.
 const HOME_AZIMUTH = Math.PI / 4, HOME_ELEVATION = 40 * Math.PI / 180;
@@ -510,9 +511,9 @@ function makeEquilibrium() {
     uniforms: {
       uCentre: { value: new THREE.Vector2() },
       uHalf: { value: 1 },
-      uStep: { value: 1 },
-      uMix: { value: 0 },
-      uOffset: { value: new THREE.Vector2() },
+      uStep: { value: 1 }, // one cube slot
+      uWeights: { value: new THREE.Vector4() }, // line strength of the 1, 5, 25 and 125 cube squares
+      uOffset: { value: 0 },
       uRight: { value: new THREE.Vector2(viewRight.x, viewRight.z) },
       uBack: { value: new THREE.Vector2(horizontalBack.x, horizontalBack.z) },
       uColor: { value: new THREE.Color(0x67e8f9) },
@@ -531,8 +532,8 @@ function makeEquilibrium() {
       uniform vec2 uCentre;
       uniform float uHalf;
       uniform float uStep;
-      uniform float uMix;
-      uniform vec2 uOffset;
+      uniform vec4 uWeights;
+      uniform float uOffset;
       uniform vec2 uRight;
       uniform vec2 uBack;
       uniform vec3 uColor;
@@ -547,13 +548,14 @@ function makeEquilibrium() {
       void main() {
         vec2 q = (vWorld - uCentre) / uHalf;
         float r = max(abs(q.x), abs(q.y));
-        float lines = max(grid(uStep * 2.0), grid(uStep) * (1.0 - uMix));
+        float lines = max(max(grid(uStep) * uWeights.x, grid(uStep * 5.0) * uWeights.y),
+          max(grid(uStep * 25.0) * uWeights.z, grid(uStep * 125.0) * uWeights.w));
         float across = abs(dot(vWorld - uCentre, uRight)) / uHalf;
         float d = dot(vWorld - uCentre, uBack);
         // Infinite-feeling grid: a smooth elliptical fade toward the viewport edges, no border, no line.
         vec2 v = vec2(dot(vWorld - uCentre, uRight) / (uHalf * 1.05), dot(vWorld - uCentre, uBack) / (uHalf * 0.62));
         float fade = 1.0 - smoothstep(0.15, 1.0, length(v));
-        float alpha = fade * (0.05 + 0.3 * lines);
+        float alpha = fade * (0.05 + 0.45 * lines);
         vec3 colour = uColor;
         gl_FragColor = vec4(colour, alpha * uOpacity);
       }
@@ -675,6 +677,8 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
   const rim = new THREE.DirectionalLight(0x9bd7ff, 1.2);
   rim.position.copy(viewDir).multiplyScalar(-1).add(new THREE.Vector3(0, 0.9, 0));
   scene.add(rim);
+  // The floor grid is off in the intro and fades in with the resident's water.
+  const floorState = { opacity: 0, target: 0, edge: 1, square: 1 };
   const valleyState = { opacity: 0, target: 0, u: 0, width: 1, height: 1, depth: 1 };
 
   let size = { width: 1, height: 1 };
@@ -746,6 +750,9 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
       for (const p of columnPiles) {
         const b = columnBox[p.column];
         p.u = centres[p.column] - (b ? (b.l + b.r) / 2 : 0);
+        // Same lattice for every glacier: on the five-cube lines where the gaps leave room for it.
+        const slot = p.edge * gap;
+        p.u = snapToGrid(p.u, slot, gutter > slot * 6 ? 5 : 1);
       }
       const first = centres[0] - widths[0] / 2, lastR = centres[count - 1] + widths[count - 1] / 2;
       const pivot = viewRight.clone().multiplyScalar((first + lastR) / 2);
@@ -816,6 +823,8 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
     if (spec.city) { cityState.u = spec.city.u; cityState.edge = spec.city.edge; }
     terrain.set(spec.terrain ?? {});
     tilt.target = spec.tilt ?? 0;
+    floorState.target = spec.floor ? 1 : 0;
+    if (spec.floor) floorState.edge = spec.floor.edge;
     if (spec.valley) Object.assign(valleyState, spec.valley, { target: 1 });
     else valleyState.target = 0;
     if (instant || !initialised) {
@@ -824,6 +833,7 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
       buildingState.u = buildingState.uTarget;
       floors.forEach((mesh, i) => { mesh.userData.progress = i < buildingState.floors ? 1 : 0; });
       valleyState.opacity = valleyState.target;
+      floorState.opacity = floorState.target;
       initialised = true;
     }
   }
@@ -872,18 +882,18 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
     equilibrium.scale.set(half * 2.2, 1, half * 2.2); // geometry reaches past the screen; the shader fades it out
     u.uCentre.value.set(centre.x, centre.z);
     u.uHalf.value = half;
-    if (spec?.gridCell) {
-      // Fixed grid (screen 01): one line per cube cell, aligned with the cube edges.
-      const step = spec.gridCell.edge * gap, gu = spec.gridCell.u;
-      const o = viewRight.clone().multiplyScalar(gu);
-      u.uStep.value = step / 2; u.uMix.value = 1;
-      u.uOffset.value.set(o.x + step / 2, o.z + step / 2);
-    } else {
-      const level = Math.log2(frame.halfH / 7);
-      u.uStep.value = 2 ** Math.floor(level);
-      u.uMix.value = level - Math.floor(level);
-      u.uOffset.value.set(0, 0);
-    }
+    // Exact grid: one square per cube slot, lines on the cube edges, one lattice for every pile.
+    const step = floorState.edge * gap;
+    const pxPerMetre = size.height / (camera.top - camera.bottom);
+    // Lines look closer together the flatter the view (0.84: the foreshortening along a cube edge at home).
+    const slant = Math.max(0.15, Math.min(1, Math.abs(camera.getWorldDirection(new THREE.Vector3()).y) / 0.84));
+    const cellPx = step * pxPerMetre * slant;
+    u.uStep.value = step;
+    u.uOffset.value = gridPhase * step;
+    u.uWeights.value.fromArray(gridWeights(cellPx));
+    u.uOpacity.value = floorState.opacity;
+    equilibrium.visible = floorState.opacity > 0.005;
+    floorState.square = visibleSquare(cellPx);
     u.uGlass.value += ((spec?.glass ?? 0.5) - u.uGlass.value) * 0.08;
   }
 
@@ -949,7 +959,16 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
     raycaster.setFromCamera(ndc, camera);
     const meshes = [...piles.values()].filter(p => p.interactive && p.count > 0).map(p => p.mesh);
     const hit = raycaster.intersectObjects(meshes, false)[0];
-    return hit ? hit.object.userData.pile : null;
+    if (hit) return hit.object.userData.pile;
+    // The cube being filled counts as a whole: its empty, outlined part responds too.
+    const box = new THREE.Box3();
+    for (const item of piles.values()) {
+      const o = item.outlineAt;
+      if (!item.interactive || !item.count || !o) continue;
+      box.setFromCenterAndSize(new THREE.Vector3(o.x, o.y, o.z), new THREE.Vector3(o.size, o.size, o.size));
+      if (raycaster.ray.intersectsBox(box)) return item;
+    }
+    return null;
   }
 
   function setHighlight(id) {
@@ -1023,6 +1042,7 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
     valley.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(viewRight, new THREE.Vector3(0, 1, 0), horizontalBack));
     valley.scale.set(valleyState.width / 2, valleyState.height, 1);
 
+    floorState.opacity = reduced ? floorState.target : approach(floorState.opacity, floorState.target, 3, dt);
     terrain.update(dt, reduced, camera);
     updateEquilibrium();
     renderer.render(scene, camera);
@@ -1111,6 +1131,7 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
       return { centre: p.x, bottom: p.y + 18, top: p.y };
     },
     waterlineY,
+    get gridSquare() { return floorState.square; }, // cubes along one side of the smallest visible grid square
     onFrame: fn => listeners.push(fn),
     get size() { return size; },
     destroy() { running = false; renderer.dispose(); },
