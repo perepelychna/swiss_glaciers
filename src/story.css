@@ -663,3 +663,34 @@ body.orbited .waterline, body.orbited .arena-divider { opacity: 0 !important; tr
   .layer-note { font-size: 11px; padding: 4px 8px; }
   .layer-note .ln-value { display: none; }
 }
+
+/* v19: scroll-driven fill on screen 01, continuous chapter fades, ice toggle */
+#ch1 { height: 300vh; }
+@media (prefers-reduced-motion: no-preference) {
+  .hud { transition: none; }
+}
+
+/* v20: scrollytelling intro (serif statements, mono kickers) */
+.intro { position: relative; pointer-events: none; }
+.intro-panel { height: 100vh; }
+.intro-text { position: fixed; z-index: 4; top: 50%; transform-origin: center; will-change: transform, opacity; opacity: 0; visibility: hidden; }
+.intro-text.centre { left: 50%; width: min(1000px, 92vw); text-align: center; translate: -50% -50%; }
+.intro-text.left { left: var(--pad, 56px); width: min(900px, 88vw); translate: 0 -50%; }
+.story-body .intro-title, .story-body .intro-big { font-family: 'Instrument Serif', Georgia, serif !important; font-weight: 400; letter-spacing: -0.02em; color: #f1f5f9; margin: 0; }
+.intro-title { font-size: clamp(48px, 8.6vw, 132px); line-height: 0.95; }
+.intro-big { font-size: clamp(56px, 9vw, 140px); line-height: 1; }
+.story-body .intro-title em, .story-body .intro-big em { font-family: 'Instrument Serif', Georgia, serif !important; font-style: italic !important; color: #bfdbfe; }
+.story-body .intro-kicker, .story-body .intro-mono, .story-body .intro-cue { font-family: 'JetBrains Mono', ui-monospace, monospace !important; }
+.intro-kicker { font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; color: #7dd3fc; margin: 0 0 22px; }
+.intro-kicker span { margin: 0 10px; opacity: 0.7; }
+.intro-mono { font-size: clamp(16px, 1.6vw, 22px); color: #7dd3fc; margin: 6px 0 18px; }
+.intro-lede { font-size: 18px; color: #94a3b8; margin: 18px 0 0; max-width: 34ch; }
+.intro-lede.small { font-size: 16px; }
+.intro-cue { position: fixed; z-index: 4; left: var(--pad, 56px); bottom: 28px; margin: 0; font-size: 12px; color: #cbd5e1; transition: opacity 0.4s; }
+.intro-cue span { margin-left: 12px; }
+body.in-intro .rail, body.in-intro .skip-explorer, body.in-intro .waterline, body.in-intro #tooltip.resting { opacity: 0; pointer-events: none; }
+.rail, .skip-explorer { transition: opacity 0.4s; }
+
+/* v22: orbit is off in the intro and on the resident's step of screen 01 */
+body.controls-off .view-controls { opacity: 0; pointer-events: none; transition: opacity 0.3s; }
+.view-controls { transition: opacity 0.3s; }

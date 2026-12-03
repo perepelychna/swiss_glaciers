@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { capSlots, gridSlot, pileExtent, pileSlots, tileSpan } from './pile.js';
+import { createTerrain } from './terrain.js';
 
 // Home view: a steep isometric angle (45° azimuth, 40° elevation). Visitors can orbit away from it.
 const HOME_AZIMUTH = Math.PI / 4, HOME_ELEVATION = 40 * Math.PI / 180;
@@ -164,6 +165,15 @@ class Pile {
     this.grid = null; // { side, start } counting grid used while aligned
     this.align = 0;
     this.alignTarget = 0;
+    // Fill mode (screen 01): cubes are fixed vessels that fill with water from the bottom; the last
+    // one holds the remainder (`fill` of a cube) and keeps an outline of its full size.
+    this.fillMode = false;
+    this.fill = 1;
+    this.outline = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)),
+      new THREE.LineBasicMaterial({ color: 0x93c5fd, transparent: true, opacity: 0.55, depthWrite: false }));
+    this.outline.visible = false;
+    this.outline.frustumCulled = false;
+    stage.scene.add(this.outline);
     this.ensure(64);
   }
 
@@ -195,6 +205,11 @@ class Pile {
       this.clock = 0;
     }
     this.count = count;
+    const fillMode = Boolean(spec.fillMode);
+    const fill = fillMode ? Math.max(0, Math.min(1, spec.fill ?? 1)) : 1;
+    if (fillMode !== this.fillMode || Math.abs(fill - this.fill) > 1e-6) this.dirty = true;
+    this.fillMode = fillMode;
+    this.fill = fill;
     if (spec.edge) this.edgeTarget = spec.edge;
     if (spec.u != null) this.uTarget = spec.u;
     if (spec.dir) this.dir = spec.dir;
@@ -329,6 +344,7 @@ class Pile {
     let maxLayer = 1;
     if (split < 1) for (let i = 0; i < this.count; i++) maxLayer = Math.max(maxLayer, this.slots[i].y + 1);
     const al = this.grid ? ease(this.align) : 0;
+    this.outlineAt = null;
     for (let i = 0; i < this.length; i++) {
       let slot = this.slots[i];
       if (al > 0) {
@@ -340,8 +356,15 @@ class Pile {
       const p = ease(Math.max(0, Math.min(1, this.progress[i])));
       // Every cube stays a rigid, uniform unit cube: only position and opacity ever change.
       const s = Math.max(p, 1e-4) * size;
-      const sy = s, sxz = s;
+      let sy = s, sxz = s;
       let y = (slot.y + 0.5) * sp * this.dir + (1 - p) * sp * 3;
+      if (this.fillMode) {
+        // Water rises inside a fixed cube: full width at once, height grows from the floor.
+        const level = Math.max(1e-4, p * (i === this.count - 1 ? Math.max(this.fill, 0.02) : 1));
+        sxz = size; sy = level * size;
+        y = slot.y * sp + sy / 2;
+        if (i === this.count - 1 && this.fill < 0.999) this.outlineAt = { x: base.x + slot.x * sp, y: slot.y * sp + size / 2, z: base.z + slot.z * sp, size };
+      }
       let a = 1;
       if (split < 1) {
         // Split reveal: layers emerge from the 0 m³ plane outward (ice up, melt down).
@@ -366,6 +389,8 @@ class Pile {
       array[o + 12] = base.x + slot.x * sp; array[o + 13] = y; array[o + 14] = base.z + slot.z * sp; array[o + 15] = 1;
     }
     this.mesh.count = this.length;
+    this.outline.visible = Boolean(this.outlineAt);
+    if (this.outlineAt) { const o = this.outlineAt; this.outline.position.set(o.x, o.y, o.z); this.outline.scale.setScalar(o.size * 1.002); }
     this.mesh.instanceMatrix.needsUpdate = true;
     alpha.needsUpdate = true;
     this.mesh.boundingSphere = null;
@@ -487,6 +512,7 @@ function makeEquilibrium() {
       uHalf: { value: 1 },
       uStep: { value: 1 },
       uMix: { value: 0 },
+      uOffset: { value: new THREE.Vector2() },
       uRight: { value: new THREE.Vector2(viewRight.x, viewRight.z) },
       uBack: { value: new THREE.Vector2(horizontalBack.x, horizontalBack.z) },
       uColor: { value: new THREE.Color(0x67e8f9) },
@@ -506,6 +532,7 @@ function makeEquilibrium() {
       uniform float uHalf;
       uniform float uStep;
       uniform float uMix;
+      uniform vec2 uOffset;
       uniform vec2 uRight;
       uniform vec2 uBack;
       uniform vec3 uColor;
@@ -513,7 +540,7 @@ function makeEquilibrium() {
       uniform float uGlass;
       varying vec2 vWorld;
       float grid(float s) {
-        vec2 c = vWorld / s;
+        vec2 c = (vWorld - uOffset) / s;
         vec2 g = abs(fract(c - 0.5) - 0.5) / fwidth(c);
         return 1.0 - min(min(g.x, g.y), 1.0);
       }
@@ -620,6 +647,21 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
     cityBlocks.push(mesh);
   }
 
+  renderer.localClippingEnabled = true; // the terrain's section cut
+  // Water voxels inside the terrain use the same cube shading as the piles.
+  const terrain = createTerrain(scene, {
+    voxels: n => {
+      const geometry = sharedGeometry.clone();
+      geometry.setAttribute('aAlpha', new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, n)).fill(1), 1));
+      const material = cubeMaterial('body');
+      const mesh = new THREE.InstancedMesh(geometry, material, Math.max(1, n));
+      mesh.count = 0;
+      mesh.frustumCulled = false;
+      mesh.renderOrder = 6;
+      return { mesh };
+    },
+  });
+
   const valley = makeValley();
   scene.add(valley);
 
@@ -637,14 +679,18 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
 
   let size = { width: 1, height: 1 };
   let spec = null;
-  const frame = { cx: 0, halfH: 1, yW: -0.2 };
-  let target = { cx: 0, halfH: 1, yW: -0.2 };
+  // pivot: the centre of what is on screen (world). The camera orbits around it, so the subject
+  // stays in frame at any angle. reach: the size of the largest thing in the scene (clipping).
+  const frame = { cx: 0, halfH: 1, yW: -0.2, pivot: new THREE.Vector3(), reach: 1 };
+  let target = { cx: 0, halfH: 1, yW: -0.2, pivot: new THREE.Vector3(), reach: 1 };
   let columnCentres = []; // u of each column centre in columns mode
   let initialised = false;
   const zoom = { value: 1, target: 1 };
   // Orbit: yaw/pitch away from the home view about the frame's pivot on the 0 m³ plane, plus a user zoom.
-  const orbit = { yaw: 0, pitch: 0, zoom: 1, yawT: 0, pitchT: 0, zoomT: 1 };
+  const orbit = { yaw: 0, pitch: 0, zoom: 1, yawT: 0, pitchT: 0, zoomT: 1, pan: new THREE.Vector3(), panT: new THREE.Vector3() };
+  let controlsOn = true; // off in the intro: the camera follows the story only
   const minElevation = -70 * Math.PI / 180, maxElevation = 88 * Math.PI / 180;
+  const tilt = { value: 0, target: 0 }; // scene-directed change of elevation (intro camera moves)
   const glass = { u: 0, target: null };
   const listeners = [];
 
@@ -701,9 +747,18 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
         const b = columnBox[p.column];
         p.u = centres[p.column] - (b ? (b.l + b.r) / 2 : 0);
       }
-      target = { cx: -((safe.x0 + safe.x1) / 2) * halfH * aspect, halfH, yW };
+      const first = centres[0] - widths[0] / 2, lastR = centres[count - 1] + widths[count - 1] / 2;
+      const pivot = viewRight.clone().multiplyScalar((first + lastR) / 2);
+      if (all?.min) pivot.y = (all.min.y + all.max.y) / 2;
+      target = { cx: -((safe.x0 + safe.x1) / 2) * halfH * aspect, halfH, yW, pivot, reach: reachOf(all) };
     } else {
       const boxes = spec.piles.map(p => union([pileBounds(p), towerOf(p)]));
+      if (spec.terrain?.frame && terrain.bounds) {
+        // Frame a part of the mountain: `frame` < 1 pushes the camera in, so the slopes fill the view.
+        const b = terrain.bounds, f = spec.terrain.frame;
+        const c = b.getCenter(new THREE.Vector3()), h = b.getSize(new THREE.Vector3()).multiplyScalar(f / 2);
+        boxes.push(boxBounds(new THREE.Vector3(c.x, 0, c.z), [-h.x, h.x], [0, b.max.y * f], [-h.z, h.z]));
+      }
       if (spec.person) boxes.push(boxBounds(viewRight.clone().multiplyScalar(spec.person.u), [-0.6, 0.6], [0, 1.75], [-0.6, 0.6]));
       if (spec.city) {
         const w = spec.city.edge * 4.6;
@@ -716,9 +771,22 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
       }
       const all = union(boxes) ?? { l: -1, r: 1, b: 0, t: 1 };
       const halfH = Math.max(needVertical(all), (all.r - all.l) / (sx * aspect), 1e-3);
-      target = { cx: (all.l + all.r) / 2 - ((safe.x0 + safe.x1) / 2) * halfH * aspect, halfH, yW };
+      const pivot = all.min ? all.min.clone().add(all.max).multiplyScalar(0.5) : viewRight.clone().multiplyScalar((all.l + all.r) / 2);
+      target = { cx: (all.l + all.r) / 2 - ((safe.x0 + safe.x1) / 2) * halfH * aspect, halfH, yW, pivot, reach: reachOf(all) };
     }
     if (!keepPiles || spec.columns) applyPiles(false);
+  }
+
+  // Largest extent of the framed content, and of every tower that could be raised on this screen.
+  function reachOf(box) {
+    let r = box?.min ? box.max.clone().sub(box.min).length() : 1;
+    for (const p of spec.piles) {
+      if (!p.count) continue;
+      const tb = p.grid ? towerBounds({ ...p, u: 0, flat: false }) : null;
+      if (tb?.min) r = Math.max(r, tb.max.clone().sub(tb.min).length());
+    }
+    if (terrain.bounds) r = Math.max(r, terrain.bounds.getSize(new THREE.Vector3()).length());
+    return r;
   }
 
   function applyPiles(instant) {
@@ -746,10 +814,12 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
     if (spec.building) buildingState.uTarget = spec.building.u;
     cityState.target = spec.city ? 1 : 0;
     if (spec.city) { cityState.u = spec.city.u; cityState.edge = spec.city.edge; }
+    terrain.set(spec.terrain ?? {});
+    tilt.target = spec.tilt ?? 0;
     if (spec.valley) Object.assign(valleyState, spec.valley, { target: 1 });
     else valleyState.target = 0;
     if (instant || !initialised) {
-      Object.assign(frame, target);
+      Object.assign(frame, target, { pivot: target.pivot.clone() });
       personState.scale = personState.target;
       buildingState.u = buildingState.uTarget;
       floors.forEach((mesh, i) => { mesh.userData.progress = i < buildingState.floors ? 1 : 0; });
@@ -760,25 +830,34 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
 
   function updateCamera() {
     const aspect = size.width / size.height;
-    // Scroll zoom scales the view about the point where the waterline meets the frame centre.
-    const h0 = frame.halfH * zoom.value;
-    const h = h0 * orbit.zoom;
+    // The framing (scroll zoom included) places the pivot where the layout wants the subject;
+    // the user's zoom and orbit then turn and scale the view about that pivot, so it never drifts.
+    const hb = frame.halfH * zoom.value;
+    const h = hb * orbit.zoom;
     const halfW = h * aspect;
-    camera.left = -halfW; camera.right = halfW; camera.top = h; camera.bottom = -h;
-    const distance = frame.halfH * 40 + 50;
-    camera.near = 0.001 * frame.halfH;
-    camera.far = distance * 2;
-    // Pivot: the frame centre on the 0 m³ line; the window is shifted so the line sits at NDC yW.
-    const pivot = viewRight.clone().multiplyScalar(frame.cx);
-    const el = Math.max(minElevation, Math.min(maxElevation, HOME_ELEVATION + orbit.pitch));
+    const pivot = frame.pivot.clone().add(orbit.pan);
+    // Where the pivot sits on screen in the home view (NDC): same placement as the layout's frame.
+    // Measured in the story's own camera (home angle plus any scene tilt), against the anchor
+    // point that the layout puts at the frame centre on the 0 m³ line.
+    const elS = Math.max(minElevation, Math.min(maxElevation, HOME_ELEVATION + tilt.value));
+    const dirS = new THREE.Vector3(Math.cos(elS) * Math.sin(HOME_AZIMUTH), Math.sin(elS), Math.cos(elS) * Math.cos(HOME_AZIMUTH));
+    const upS = new THREE.Vector3().crossVectors(dirS, viewRight).negate().normalize();
+    if (upS.y < 0) upS.negate();
+    const rel = frame.pivot.clone().sub(viewRight.clone().multiplyScalar(frame.cx));
+    const px = rel.dot(viewRight) / (hb * aspect);
+    const py = frame.yW + rel.dot(upS) / hb;
+    // Far enough back that the tallest tower never crosses the near plane (that showed as black).
+    const distance = Math.max(frame.halfH * 40 + 50, frame.reach * 3 + h * 4);
+    camera.near = Math.max(0.01, distance - frame.reach * 2 - h * 4);
+    camera.far = distance + frame.reach * 2 + h * 4;
+    const el = Math.max(minElevation, Math.min(maxElevation, HOME_ELEVATION + orbit.pitch + tilt.value));
     const az = HOME_AZIMUTH + orbit.yaw;
     const dir = new THREE.Vector3(Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az));
     camera.up.set(0, 1, 0);
     camera.position.copy(pivot).addScaledVector(dir, distance);
     camera.lookAt(pivot);
-    // Keep the waterline where the layout put it: shift the window, not the pivot.
-    const shift = frame.yW * h;
-    camera.top = h - shift; camera.bottom = -h - shift;
+    camera.left = -halfW - px * halfW; camera.right = halfW - px * halfW;
+    camera.top = h - py * h; camera.bottom = -h - py * h;
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
   }
@@ -793,9 +872,18 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
     equilibrium.scale.set(half * 2.2, 1, half * 2.2); // geometry reaches past the screen; the shader fades it out
     u.uCentre.value.set(centre.x, centre.z);
     u.uHalf.value = half;
-    const level = Math.log2(frame.halfH / 7);
-    u.uStep.value = 2 ** Math.floor(level);
-    u.uMix.value = level - Math.floor(level);
+    if (spec?.gridCell) {
+      // Fixed grid (screen 01): one line per cube cell, aligned with the cube edges.
+      const step = spec.gridCell.edge * gap, gu = spec.gridCell.u;
+      const o = viewRight.clone().multiplyScalar(gu);
+      u.uStep.value = step / 2; u.uMix.value = 1;
+      u.uOffset.value.set(o.x + step / 2, o.z + step / 2);
+    } else {
+      const level = Math.log2(frame.halfH / 7);
+      u.uStep.value = 2 ** Math.floor(level);
+      u.uMix.value = level - Math.floor(level);
+      u.uOffset.value.set(0, 0);
+    }
     u.uGlass.value += ((spec?.glass ?? 0.5) - u.uGlass.value) * 0.08;
   }
 
@@ -889,7 +977,11 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
     frame.cx += (target.cx - frame.cx) * k;
     frame.halfH = Math.exp(Math.log(frame.halfH) + (Math.log(target.halfH) - Math.log(frame.halfH)) * k);
     frame.yW += (target.yW - frame.yW) * k;
+    frame.pivot.lerp(target.pivot, k);
+    frame.reach += (target.reach - frame.reach) * k;
+    orbit.pan.lerp(orbit.panT, reduced ? 1 : 1 - Math.exp(-dt * 14));
     zoom.value = reduced ? zoom.target : approach(zoom.value, zoom.target, 8, dt);
+    tilt.value = reduced ? tilt.target : approach(tilt.value, tilt.target, 2.2, dt);
     orbit.yaw = reduced ? orbit.yawT : approach(orbit.yaw, orbit.yawT, 14, dt);
     orbit.pitch = reduced ? orbit.pitchT : approach(orbit.pitch, orbit.pitchT, 14, dt);
     orbit.zoom = reduced ? orbit.zoomT : Math.exp(approach(Math.log(orbit.zoom), Math.log(orbit.zoomT), 10, dt));
@@ -931,6 +1023,7 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
     valley.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(viewRight, new THREE.Vector3(0, 1, 0), horizontalBack));
     valley.scale.set(valleyState.width / 2, valleyState.height, 1);
 
+    terrain.update(dt, reduced, camera);
     updateEquilibrium();
     renderer.render(scene, camera);
     for (const fn of listeners) fn();
@@ -940,12 +1033,16 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
   // Orbit controls: drag to orbit (any direction), pinch or Ctrl/⌘ + scroll to zoom, double-click
   // to return home. Plain scrolling still moves the story. Touch drags orbit horizontally only, so
   // vertical swipes keep scrolling the page.
-  const drag = { id: null, x: 0, y: 0, moved: false, touch: false, last: 0 };
+  const drag = { id: null, x: 0, y: 0, moved: false, touch: false, last: 0, pan: false };
   const canvas = renderer.domElement;
   canvas.style.touchAction = 'pan-y';
+  host.addEventListener('contextmenu', event => { if (controlsOn) event.preventDefault(); });
   host.addEventListener('pointerdown', event => {
-    if (event.button !== 0) return;
-    Object.assign(drag, { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false, touch: event.pointerType === 'touch' });
+    if (!controlsOn) return;
+    // Left drag orbits; Shift + drag, right drag or middle drag moves through space (pan).
+    if (event.button !== 0 && event.button !== 1 && event.button !== 2) return;
+    const pan = event.button !== 0 || event.shiftKey;
+    Object.assign(drag, { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false, touch: event.pointerType === 'touch', pan });
   });
   window.addEventListener('pointermove', event => {
     if (drag.id !== event.pointerId) return;
@@ -953,6 +1050,14 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
     if (!drag.moved && Math.hypot(dx, dy) < 5) return;
     if (!drag.moved) { drag.moved = true; host.classList.add('orbiting'); try { host.setPointerCapture(event.pointerId); } catch { /* ignore */ } }
     drag.x = event.clientX; drag.y = event.clientY;
+    if (drag.pan) {
+      // Move the pivot in the screen plane: the scene follows the pointer.
+      const perPx = (camera.top - camera.bottom) / camera.zoom / size.height;
+      const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+      const up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
+      orbit.panT.addScaledVector(right, -dx * perPx).addScaledVector(up, dy * perPx);
+      return;
+    }
     orbit.yawT -= dx * 0.008;
     if (!drag.touch) orbit.pitchT = Math.max(minElevation - HOME_ELEVATION, Math.min(maxElevation - HOME_ELEVATION, orbit.pitchT + dy * 0.006));
   });
@@ -965,12 +1070,18 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
   window.addEventListener('pointerup', endDrag);
   window.addEventListener('pointercancel', endDrag);
   host.addEventListener('wheel', event => {
-    if (!event.ctrlKey && !event.metaKey) return;
+    if (!controlsOn || (!event.ctrlKey && !event.metaKey)) return;
     event.preventDefault();
     orbit.zoomT = Math.max(0.25, Math.min(6, orbit.zoomT * Math.exp(event.deltaY * 0.004)));
   }, { passive: false });
-  host.addEventListener('dblclick', () => resetView());
-  function resetView() { orbit.yawT = 0; orbit.pitchT = 0; orbit.zoomT = 1; }
+  host.addEventListener('dblclick', () => { if (controlsOn) resetView(); });
+  function resetView() { orbit.yawT = 0; orbit.pitchT = 0; orbit.zoomT = 1; orbit.panT.set(0, 0, 0); }
+  // Turning the controls off (intro) glides the camera back to the story's own view.
+  function setControls(on) {
+    if (on === controlsOn) return;
+    controlsOn = on;
+    if (!on) { resetView(); drag.id = null; host.classList.remove('orbiting'); }
+  }
 
   new ResizeObserver(resize).observe(host);
   resize();
@@ -985,11 +1096,15 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
     setAligned,
     pileScreen,
     layerScreen,
+    // Load a terrain model; the scene re-frames once it has arrived.
+    addTerrain: def => terrain.add(def).then(b => { if (b && spec) layout(true); return b; }),
     resetView,
-    zoomBy: f => { orbit.zoomT = Math.max(0.25, Math.min(6, orbit.zoomT * f)); },
+    setControls,
+    get controls() { return controlsOn; },
+    zoomBy: f => { if (controlsOn) orbit.zoomT = Math.max(0.25, Math.min(6, orbit.zoomT * f)); },
     // True while the pointer is dragging the view, and just after (so the release isn't a click).
     get dragging() { return drag.moved && drag.id != null || performance.now() - drag.last < 250; },
-    get orbited() { return Math.abs(orbit.yawT) > 0.01 || Math.abs(orbit.pitchT) > 0.01 || Math.abs(Math.log(orbit.zoomT)) > 0.01; },
+    get orbited() { return Math.abs(orbit.yawT) > 0.01 || Math.abs(orbit.pitchT) > 0.01 || Math.abs(Math.log(orbit.zoomT)) > 0.01 || orbit.panT.lengthSq() > 1e-6; },
     columnU: i => (spec?.columns ? columnCentres[i] ?? null : null),
     pointScreen: (u, y) => {
       const p = project(viewRight.clone().multiplyScalar(u).add(new THREE.Vector3(0, y, 0)));

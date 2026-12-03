@@ -159,14 +159,19 @@ test('combined five-glacier timeline sums observed volumes and flags incomplete 
 });
 
 test('screen 01 annual scales and glacier ice body on the shared macro cube', async () => {
-  const { annualScale, composition, iceVolume } = await import('../src/story-model.js');
-  const r = annualScale(zurich, 0), b = annualScale(zurich, 1), c = annualScale(zurich, 2);
+  const { annualScale, composition, iceVolume, fillVolume } = await import('../src/story-model.js');
+  const r = annualScale(zurich, 0), z = annualScale(zurich, 1), ch = annualScale(zurich, 2);
   close(r.volume, 95.63);
-  assert.equal(r.cubes.count, 1);
-  close(b.volume, 3825.2);
-  assert.equal(b.cubes.count, 40);
-  close(b.cubes.remainder, 0, 1e-6);
-  assert.equal(c.cubes.count, 46);
+  assert.equal(r.cubes.count, 0); // a resident fills a small part of one fixed cube
+  assert.equal(z.cubes.count, 46);
+  close(ch.volume, 914e6);
+  assert.equal(ch.cubes.count, 979);
+  // The fill rests on each milestone and grows geometrically in between.
+  close(fillVolume(zurich, 0.1), r.volume);
+  close(fillVolume(zurich, 1), z.volume, 1e-3);
+  close(fillVolume(zurich, 2), ch.volume, 1);
+  close(fillVolume(zurich, 0.5), Math.sqrt(r.volume * z.volume), 1);
+  assert.ok(fillVolume(zurich, 1.4) > z.volume && fillVolume(zurich, 1.4) < ch.volume);
   const { macroResidentYears } = await import('../src/story-model.js');
   assert.equal(Math.round(macroResidentYears(zurich)), 9758);
   // Volume–area scaling: 10 km² → 0.034 × 10^1.375 km³ of ice.

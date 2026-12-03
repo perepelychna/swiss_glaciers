@@ -211,13 +211,26 @@ export function macroResidentYears(city) {
   return macroUnit / residentYear(city);
 }
 
+// All of Switzerland: the public water supply delivered 914 million m³ in 2021, the latest national
+// figure (FSO 2023, cited by BAFU "Water use", based on SVGW statistics).
+export const switzerland = { volume: 914e6, year: 2021, source: 'FSO 2023 via BAFU · public water supply 2021' };
+
+// Screen 01 milestones on one fixed cube (the 933'120 m³ macro cube that screens 02–03 share):
+// 0 one Zürich resident · 1 the City of Zürich · 2 all of Switzerland, each per 365-day year.
 export function annualScale(city, scale) {
-  const unit = residentYear(city);
-  if (scale === 0) return { scale, residents: 1, volume: unit, cubes: quantify(unit, unit) };
-  if (scale === 1) {
-    const volume = cityVolume(city, 365, annualResidents);
-    return { scale, residents: annualResidents, floors: annualResidents / residentsPerFloor, volume, cubes: quantify(volume, unit) };
-  }
-  const volume = cityVolume(city, 365);
-  return { scale, residents: city.residents, volume, cubes: quantify(volume, macroUnit) };
+  const volume = scale === 0 ? residentYear(city) : scale === 1 ? cityVolume(city, 365) : switzerland.volume;
+  const residents = scale === 0 ? 1 : scale === 1 ? city.residents : null;
+  return { scale, residents, volume, cubes: quantify(volume, macroUnit) };
+}
+
+// Scroll-driven fill between the milestones: t runs 0 → 2 (resident → Zürich → Switzerland). Each
+// step rests on its milestone for the first and last quarter, and the volume between them grows
+// geometrically, so the fill keeps a steady visual pace across six orders of magnitude.
+export function fillVolume(city, t) {
+  const v = [0, 1, 2].map(k => annualScale(city, k).volume);
+  const s = Math.max(0, Math.min(2, t));
+  const k = Math.min(1, Math.floor(s));
+  const f = s - k;
+  const e = f <= 0.25 ? 0 : f >= 0.75 ? 1 : (x => x * x * (3 - 2 * x))((f - 0.25) / 0.5);
+  return Math.exp(Math.log(v[k]) + (Math.log(v[k + 1]) - Math.log(v[k])) * e);
 }
