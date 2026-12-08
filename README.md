@@ -20,8 +20,10 @@ Use Node.js 22.12 or newer. From the project root, run:
 
 ```
 
-Open the address npm install
-npm run devprinted by Vite. The main route (`/`) is a six-chapter, two-axis scrollytelling story on a full-bleed orthographic Three.js stage:
+Open the address
+npm install
+npm run dev
+printed by Vite. The main route (`/`) is a six-chapter, two-axis scrollytelling story on a full-bleed orthographic Three.js stage:
 
 1. **Individual** (1 cube = one day of one Zürich resident, 0.262 m³), 2. **Building** (40–80 residents, 1 cube = 20 m³), 3. **City** (five cities, 1 cube = 34'560 m³), 4. **City vs. Glacier** (2024/25 net loss, 1 macro cube = 27 city cubes = 933'120 m³), 5. **Seasonal explorer** (Aletsch, Rhône, Findelen, Silvretta, Gries) (white winter ice above the 0 m³ waterline, cyan summer melt below, D3 year scrubber for 1984/85–2024/25 with hatched gaps), 6. **5-glacier arena** (shared scale, Volume or Specific Balance view).
 
@@ -32,3 +34,7 @@ Calculation code is DOM-free: `src/story-model.js` (volumes, cubes, remainders, 
 Run `npm test` for checks against the supplied CSVs and `npm run build` to build both pages. See [PLAN.md](PLAN.md) for the approved roadmap. The screen descriptions below the project root are provisional references for future milestones.
 
 The overview uses GLAMOS's fixed-date [Swiss Glacier Mass Balance, release 2025](https://doi.org/10.18750/massbalance.2025.r2025). Years are labelled by the end of the hydrological year. Balances are shown in millimetres of water equivalent. City estimates use the supplied population and daily use figures, with the Zürich rate from municipality 261 in the 2023 cantonal CSV.
+
+## Publishing (static hand-in)
+
+`npm run build` writes the finished static site to `publish/` (relative paths, all data and libraries bundled, lowercase file names). `public/README.md` and `public/preview.png` are copied into it. To test it, serve only that folder, for example `cd publish && python3 -m http.server 8080`, and open http://localhost:8080. The `publish/` folder can be dragged onto any static web host as is.

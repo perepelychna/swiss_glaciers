@@ -14,6 +14,8 @@ export function renderCharts(container, glaciers, records) {
   const right = width - 23;
   const bottom = height - 28;
   const x = scaleLinear(extent(records, row => row.year), [left, right]);
+  const [firstYear, lastYear] = x.domain();
+  const yearTicks = [1885, 1905, 1925, 1945, 1965, 1985, 2005, 2025].filter(year => year >= firstYear && year <= lastYear);
   const values = records.flatMap(row => series.map(({ key }) => row[key])).filter(value => value != null);
   const y = scaleLinear([Math.min(0, ...values), Math.max(0, ...values)], [bottom, 10]).nice();
 
@@ -29,7 +31,7 @@ export function renderCharts(container, glaciers, records) {
     svg.append('g').attr('class', 'grid').attr('transform', `translate(${left},0)`)
       .call(axisLeft(y).ticks(4).tickSize(-(right - left)));
     svg.append('g').attr('transform', `translate(0,${bottom})`)
-      .call(axisBottom(x).tickValues([1885, 1905, 1925, 1945, 1965, 1985, 2005, 2025]).tickFormat(String));
+      .call(axisBottom(x).tickValues(yearTicks).tickFormat(String));
     svg.append('line').attr('class', 'zero')
       .attr('x1', left).attr('x2', right).attr('y1', y(0)).attr('y2', y(0));
 

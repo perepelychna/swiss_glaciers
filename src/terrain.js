@@ -134,7 +134,7 @@ export function createTerrain(scene, { voxels: makeVoxels } = {}) {
   const materials = [];
   const state = { opacity: 0, target: 0, cut: 0, cutTarget: 0, bounds: null, loading: new Map(), loaded: new Set(), water: 0, waterTarget: 0 };
   // Water voxels: the glacier's ice as water equivalent (× 0.9), stacked in each 100 m column from
-  // the bedrock up, in the same 933'120 m³ cubes the rest of the story uses.
+  // the bedrock up, in the same 1'000'000 m³ (1 billion litre) cubes the rest of the story uses.
   let voxels = null;
 
   async function add({ url, raw, length = 20000, rotateX = 0, ice = null }) {
@@ -181,7 +181,7 @@ export function createTerrain(scene, { voxels: makeVoxels } = {}) {
   }
 
   function buildVoxels(columns) {
-    const edge = Math.cbrt(933120), sp = edge * 1.045;
+    const edge = 100 /* cbrt(1'000'000 m³) */, sp = edge * 1.045;
     const cells = [];
     for (const c of columns) {
       const water = c.ice * 0.9 / edge; // stacked water height in cubes

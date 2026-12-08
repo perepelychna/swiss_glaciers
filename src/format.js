@@ -17,21 +17,38 @@ export function signed(value, maxDecimals = 2) {
   return value > 0 ? `+${swiss(value, maxDecimals)}` : swiss(value, maxDecimals);
 }
 
-export function cubicMetres(value, maxDecimals = 2) {
-  return `${swiss(value, maxDecimals)} m³`;
+// Every volume is shown in litres (1 m³ = 1'000 litres): whole litres below a million, then
+// readable words, e.g. "95'630 litres", "43.3 billion litres", "11.8 trillion litres".
+// Inputs stay in m³, as the data and models use them.
+const litreScales = [[1e12, 'trillion'], [1e9, 'billion'], [1e6, 'million']];
+export function litres(cubicMetresValue, { sign = false } = {}) {
+  if (cubicMetresValue == null || !Number.isFinite(cubicMetresValue)) return '–';
+  const value = cubicMetresValue * 1000;
+  const abs = Math.abs(value);
+  let text = `${swiss(abs, abs < 10 ? 1 : 0)} litres`;
+  for (const [n, word] of litreScales) {
+    if (abs >= n * 0.9995) {
+      const v = abs / n;
+      text = `${swiss(v, v >= 100 ? 0 : v >= 10 ? 1 : 2)} ${word} litres`;
+      break;
+    }
+  }
+  if (text.startsWith('0 ') || text === '0.0 litres') return '0 litres';
+  const prefix = value < 0 ? '−' : sign && value > 0 ? '+' : '';
+  return `${prefix}${text}`;
 }
 
-export function signedCubicMetres(value, maxDecimals = 2) {
-  return `${signed(value, maxDecimals)} m³`;
+// Older names, kept so every call site switches to litres at once.
+export function cubicMetres(value) {
+  return litres(value);
 }
 
-// Compact millions, e.g. +82.10M m³.
+export function signedCubicMetres(value) {
+  return litres(value, { sign: true });
+}
+
 export function millions(value, { sign = true } = {}) {
-  if (value == null || !Number.isFinite(value)) return '–';
-  const [whole, fraction] = Math.abs(value / 1e6).toFixed(2).split('.');
-  const text = `${whole.replace(/\B(?=(\d{3})+(?!\d))/g, "'")}.${fraction}`;
-  const prefix = value < 0 && text !== '0.00' ? '−' : sign && value > 0 ? '+' : '';
-  return `${prefix}${text}M m³`;
+  return litres(value, { sign });
 }
 
 export function mmWe(value) {
@@ -49,4 +66,20 @@ export function ratio(value, decimals = 2) {
 
 export function plural(count, one, many = `${one}s`) {
   return `${swiss(count, 0)} ${count === 1 ? one : many}`;
+}
+
+// Exact arithmetic readings at the precision of the fixed-date inputs.
+export function exactVolume(value, { sign = false } = {}) {
+  if (value == null || !Number.isFinite(value)) return 'Unavailable';
+  const format = sign ? signed : swiss;
+  return `${format(value, 5)} m³ / ${format(value * 1000, 2)} L`;
+}
+
+export function cubeQuantity(cubes) {
+  if (!cubes) return 'Unavailable';
+  const percent = Math.round(cubes.fraction * 100);
+  const full = plural(cubes.count + Number(percent === 100), 'cube');
+  if (!cubes.fraction || percent === 100 || (percent === 0 && cubes.count)) return full;
+  const partial = percent === 0 ? 'Less than 1% of one cube' : `${percent}% of one cube`;
+  return cubes.count ? `${full} + ${partial}` : partial;
 }

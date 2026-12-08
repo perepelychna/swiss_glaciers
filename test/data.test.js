@@ -11,7 +11,7 @@ const source = read('massbalance_2025_r2025/massbalance_fixdate_2025_r2025.csv')
 const records = parseGlacierBalances(source);
 
 test('loads all selected observations and reconciles their seasonal balances', () => {
-  assert.equal(records.length, 211);
+  assert.equal(records.length, 211); // Pinned GLAMOS 2025 release
   assert.deepEqual(glaciers.map(({ id }) => records.filter(row => row.glacierId === id).length),
     [111, 29, 44, 21, 6]);
   for (const row of records) {
@@ -41,6 +41,10 @@ test('preserves a blank balance in a row with an explicit zero and a comma in th
   const row = parseGlacierBalances(modified).find(row => row.glacierId === 'B36-26' && row.year === 2025);
   assert.equal(row.winter, null);
   assert.equal(row.summer, 0);
+  assert.equal(row.startDate, '2024-10-01');
+  assert.equal(row.winterEnd, '2025-04-30');
+  assert.equal(row.endDate, '2025-09-30');
+  assert.match(row.attribution, /GLAMOS \(2025\), Huss/);
   assert.equal(waterEquivalentVolume(row.winter, row.area), null);
   assert.throws(() => parseGlacierBalances(source.replace('winter mass balance', 'winter')), /Missing CSV column/);
 });
@@ -53,4 +57,12 @@ test('loads five cities and uses Zürich municipality 261 as the explicit fallba
   assert.equal(litresToCubicMetres(waterUseLitres(residents, litresPerResidentDay, 30)), 3556029.06);
   assert.equal(litresToCubicMetres(waterUseLitres(residents, litresPerResidentDay, 365)), 43265020.23);
   assert.equal(litresToCubicMetres(waterUseLitres(40, litresPerResidentDay, 30)), 314.4);
+});
+
+test('validates fixed-period dates, area and unique glacier/year keys', () => {
+  const row = source.split(/\r?\n/).find(line => line.includes('B36-26,2024-10-01'));
+  assert.ok(row);
+  assert.throws(() => parseGlacierBalances(source.replace(row, row.replace('2025-04-30', '2025-04-29'))), /Invalid fixed-date period/);
+  assert.throws(() => parseGlacierBalances(source.replace(row, row.replace(',75.81250,', ',0,'))), /Nonpositive glacier area/);
+  assert.throws(() => parseGlacierBalances(source + '\n' + row), /Duplicate glacier observation/);
 });

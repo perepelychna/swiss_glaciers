@@ -4,11 +4,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="dark">
-    <title>Swiss glaciers &amp; urban water</title>
-    <meta name="description" content="An interactive story comparing urban water use in Zürich with the winter gain and summer melt of five Swiss glaciers, based on GLAMOS observations.">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&display=swap">
+    <title>Glaciers, Cube by Cube</title>
+    <meta name="description" content="An interactive story comparing urban water use in Zürich and Swiss public drinking-water production with the seasonal balances of five glaciers, based on GLAMOS observations.">
     <link rel="stylesheet" href="./src/story.css">
     <script type="module" src="./src/story.js"></script>
   </head>
@@ -20,26 +17,19 @@
     <div id="pile-labels" class="pile-labels" aria-hidden="true"></div>
     <svg id="layer-leaders" class="layer-leaders" aria-hidden="true"></svg>
     <div id="layer-notes" class="layer-notes" aria-hidden="true"></div>
-    <div class="view-controls" id="view-controls">
-      <span class="view-hint">Drag to orbit · Shift or right-drag to move · Ctrl + scroll to zoom</span>
-      <button type="button" class="view-btn" data-zoom="0.8" aria-label="Zoom in">+</button>
-      <button type="button" class="view-btn" data-zoom="1.25" aria-label="Zoom out">−</button>
-      <button type="button" class="view-btn view-reset" id="view-reset" aria-label="Reset view">Reset view</button>
-    </div>
-
     <div class="top-mask" aria-hidden="true"></div>
     <header class="topnav glass">
-      <a class="brand" href="#ch1">Swiss Glaciers</a>
-      <a class="overview-link" href="./overview.html">Overview ↗</a>
+      <a class="brand" href="#top" id="home" aria-label="Back to start" title="Back to the start of the story"><span class="brand-symbol" aria-hidden="true">◈</span> Glaciers, Cube by Cube</a>
     </header>
+    <button type="button" class="data-btn glass" id="data-open" aria-haspopup="dialog" aria-controls="notes">Data</button>
 
-    <button type="button" class="skip-explorer glass" data-skip="1">Skip to Explorer ↓</button>
+    <button type="button" class="skip-explorer glass" data-skip="2">Skip to Explorer ↓</button>
 
     <nav class="rail glass" aria-label="Story progress">
       <ol>
         <li><button type="button" data-jump="0" aria-label="Chapter 01: A resident, Zürich and Switzerland">01</button></li>
-        <li><button type="button" data-jump="1" aria-label="Chapter 02: Glacier mass vs. seasonal change">02</button></li>
-        <li><button type="button" data-jump="2" aria-label="Chapter 03: Five Swiss glaciers vs. Switzerland">03</button></li>
+        <li><button type="button" data-jump="1" aria-label="Chapter 02: One country, five glaciers">02</button></li>
+        <li><button type="button" data-jump="2" aria-label="Chapter 03: Glacier Explorer">03</button></li>
       </ol>
     </nav>
 
@@ -51,7 +41,7 @@
       <section class="intro" id="intro" aria-label="Introduction">
         <div class="intro-panel" data-intro="0">
           <div class="intro-text centre">
-            <p class="intro-kicker">Swiss Alps <span>/</span> Cryosphere</p>
+            <p class="intro-kicker">Glaciers, Cube by Cube</p>
             <h1 class="intro-title">How much water<br>is in <em>a glacier?</em></h1>
           </div>
         </div>
@@ -65,9 +55,8 @@
         <div class="intro-panel" data-intro="2">
           <div class="intro-text left">
             <p class="intro-kicker">Stored water equivalent <span>/</span> <span id="intro-year">2024/25</span> estimate</p>
-            <p class="intro-big"><span id="intro-volume">11.8</span> <em>billion m³</em></p>
-            <p class="intro-mono" id="intro-litres">11.8 trillion litres</p>
-            <p class="intro-lede small">The approximate volume of water stored as ice in the Great Aletsch Glacier (GLAMOS area, volume–area scaling). The cubes fill the glacier’s real shape, measured by radar.</p>
+            <p class="intro-big"><span id="intro-volume">11.8</span> <em>trillion litres</em></p>
+            <p class="intro-lede small">Estimated water stored as ice in Great Aletsch Glacier, using its GLAMOS area. The relief illustrates the glacier’s shape separately.</p>
           </div>
         </div>
         <div class="intro-panel" data-intro="3">
@@ -82,8 +71,8 @@
       <section class="chapter" id="ch1" data-chapter="0" aria-labelledby="ch1-title">
         <div class="hud">
           <div class="hud-head">
-            <p class="eyebrow">Chapter 01 / Resident → Zürich → Switzerland · per 365-day year</p>
-            <h2 id="ch1-title">Annual Urban Water Use</h2>
+            <p class="eyebrow">Chapter 01</p>
+            <h2 id="ch1-title">Annual water use per Zürich resident</h2>
             <div class="hero"><p class="hero-num" id="ch1-hero"></p><button type="button" class="info" data-info="1" aria-label="Show the numbers behind this chapter" aria-describedby="tooltip">i</button></div>
             <p class="hero-cap" id="ch1-cap"></p>
             <p class="dek" id="ch1-dek"></p>
@@ -98,25 +87,13 @@
       <section class="chapter" id="ch5" data-chapter="4" aria-labelledby="ch5-title">
         <div class="hud">
           <div class="hud-head">
-            <p class="eyebrow">Chapter 02 / One glacier · 1984/85–2024/25</p>
-            <h2 id="ch5-title">Glacier Mass vs. Seasonal Change</h2>
+            <p class="eyebrow">Chapter 02</p>
+            <h2 id="ch5-title">One country. Five glaciers.</h2>
             <div class="hero"><p class="hero-num" id="ch5-hero"></p><button type="button" class="info" data-info="5" aria-label="Show the numbers behind this chapter" aria-describedby="tooltip">i</button></div>
             <p class="hero-cap" id="ch5-cap"></p>
             <p class="dek" id="ch5-dek"></p>
             <div class="controls" id="ch5-controls"></div>
-            <div class="pills" id="ch5-pills" role="group" aria-label="Choose a glacier"></div>
-          </div>
-          <div class="season-readout winter glass" id="ch5-winter" aria-live="polite"></div>
-          <div class="season-readout summer glass" id="ch5-summer" aria-live="polite"></div>
-          <div class="bottom-row">
-            <div class="histogram glass">
-              <div class="histogram-head">
-                <span id="ch5-hist-title"></span>
-                <span class="legend-mini"><i class="sw gain"></i>net gain <i class="sw loss"></i>net loss <i class="sw gap"></i>no observation</span>
-              </div>
-              <div id="ch5-histogram"></div>
-            </div>
-            <div class="net-card glass" id="ch5-net" aria-live="polite"></div>
+            <div class="glacier-selectors" id="ch5-pills" role="group" aria-label="Choose a glacier"></div>
           </div>
         </div>
       </section>
@@ -124,20 +101,20 @@
       <section class="chapter" id="ch6" data-chapter="5" aria-labelledby="ch6-title">
         <div class="hud">
           <div class="hud-head">
-            <p class="eyebrow">Chapter 03 / Human use vs. glacier mass · one shared scale</p>
-            <h2 id="ch6-title">Five Swiss Glaciers vs. Switzerland’s Annual Water Use</h2>
+            <p class="eyebrow">Chapter 03</p>
+            <h2 id="ch6-title">Glacier Explorer</h2>
             <div class="hero"><p class="hero-num" id="ch6-hero"></p><button type="button" class="info" data-info="6" aria-label="Show the numbers behind this chapter" aria-describedby="tooltip">i</button></div>
             <p class="hero-cap" id="ch6-cap"></p>
             <p class="dek" id="ch6-dek"></p>
             <div class="controls" id="ch6-controls"></div>
           </div>
           <div class="arena" id="ch6-arena"></div>
-          <div class="arena-divider" id="ch6-divider" aria-hidden="true"></div>
-          <div class="bottom-row">
-            <div class="histogram glass">
+          <div class="bottom-row explorer-bottom glass" id="explorer-bottom">
+            <div class="histogram">
               <div class="histogram-head">
                 <span id="ch6-hist-title">Five glaciers · combined net balance</span>
-                <span class="legend-mini"><i class="sw gain"></i>net gain <i class="sw loss"></i>net loss <i class="sw gap"></i>incomplete (fewer than 5 observed)</span>
+                <button type="button" class="view-btn" id="cumulative-toggle" aria-pressed="false" aria-controls="ch6-histogram">Show cumulative line</button>
+                <span class="legend-mini"><i class="sw gain"></i>net gain <i class="sw loss"></i>net loss <i class="sw gap"></i>incomplete coverage</span>
               </div>
               <div id="ch6-histogram"></div>
             </div>
@@ -147,20 +124,63 @@
         </div>
       </section>
 
-      <footer class="sources">
-        <h2>Sources and notes</h2>
-        <ul>
-          <li>Glacier mass balance: GLAMOS (2025), <a href="https://doi.org/10.18750/massbalance.2025.r2025">Swiss Glacier Mass Balance, release 2025</a>, fixed-date series (<code>massbalance_fixdate_2025_r2025.csv</code>). Years are hydrological years, labelled e.g. 2024/25 (ending 30 September 2025).</li>
-          <li>Water volume = balance (mm w.e.) × glacier area (km²) × 1'000 m³. Water equivalent is not measured runoff.</li>
-          <li>Zürich: 262 L per resident per day, municipality 261, 2023 (<code>KANTON_ZUERICH_469.csv</code>). Residents: <code>residents_cities_water_usage.csv</code> (452’421). Zürich’s annual use is an estimate (residents × 262 L × 365 days = 43.27M m³).</li>
-          <li>Switzerland: the public water supply delivered 914 million m³ in 2021, the latest national figure (FSO 2023, cited by BAFU “Water use”, based on SVGW statistics). On screen 01 it fills 979 full cubes plus half of one; on screen 03 it is the benchmark column.</li>
-          <li>Total glacier ice is an estimate from each year’s observed area by volume–area scaling (V = 0.034 · A<sup>1.375</sup> km³, Bahr et al. 1997), shown as water equivalent at 900 kg/m³. It is not a measured thickness.</li>
-          <li>The building (40 residents, 10 per floor), the city grid and the mountain silhouette are illustrative. Years without an observation are shown as gaps, never as zero.</li>
-        </ul>
-        <p><a href="./overview.html">Glacier Data Overview ↗</a></p>
-      </footer>
+      <dialog class="sources glass" id="notes" aria-labelledby="notes-title">
+        <div class="notes-header">
+          <h2 id="notes-title">Data &amp; sources</h2>
+          <form method="dialog"><button type="submit" class="view-btn">Close</button></form>
+        </div>
+        <section class="data-why" aria-labelledby="why-title">
+          <h3 id="why-title">Why these five glaciers</h3>
+          <p class="sources-note">Great Aletsch, Allalin, Schwarzberg, Giétro and Gries have some of the most complete and consistent mass-balance measurements in the GLAMOS record, with winter and summer balances measured year after year. Their sizes also suit the visualization: from the largest glacier in the Alps to much smaller ones, each can be shown in cubes on one shared scale.</p>
+        </section>
+        <section class="data-history" aria-labelledby="history-title">
+          <h3 id="history-title">Glacier mass balance</h3>
+          <p class="sources-note">GLAMOS fixed-date estimates for the five glaciers in this story, in millimetres of water equivalent (mm w.e.). All panels use the same scales. Breaks in lines are missing values, not zero.</p>
+          <ul class="history-legend" aria-label="Chart legend">
+            <li><span class="winter" aria-hidden="true">●</span> Winter</li>
+            <li><span class="summer" aria-hidden="true">■</span> Summer</li>
+            <li><span class="annual" aria-hidden="true">◆</span> Annual</li>
+            <li><span class="annual positive-key" aria-hidden="true">◆</span> Positive annual balance</li>
+          </ul>
+          <div id="data-charts" class="history-charts"></div>
+          <div class="history-values">
+            <label for="data-glacier">Exact values for</label>
+            <select id="data-glacier"></select>
+            <div class="table-scroll history-scroll" tabindex="0" role="region" aria-labelledby="data-caption">
+              <table class="sources-table history-table">
+                <caption id="data-caption">Glacier balances</caption>
+                <thead><tr><th scope="col">End year</th><th scope="col">Winter (mm w.e.)</th><th scope="col">Summer (mm w.e.)</th><th scope="col">Annual (mm w.e.)</th><th scope="col">Area (km²)</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+        <h3 class="sources-title">Measurements and sources</h3>
+        <div class="table-scroll" tabindex="0" role="region" aria-label="Measurements and sources">
+          <table class="sources-table">
+            <thead><tr><th scope="col">Measure</th><th scope="col">Value</th><th scope="col">Unit</th><th scope="col">Source</th><th scope="col">Year</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Glacier balance: winter, summer, annual</th><td>per glacier and year</td><td>m³ and litres of water equivalent</td><td>GLAMOS (2025), <a href="https://doi.org/10.18750/massbalance.2025.r2025">Swiss Glacier Mass Balance, release 2025</a>, fixed-date series</td><td>1984/85–2024/25</td></tr>
+              <tr><th scope="row">Water from a balance</th><td>1 mm over 1 km²</td><td>1 million litres</td><td>Water equivalent, not measured runoff</td><td>–</td></tr>
+              <tr><th scope="row">Zürich municipal water use per resident</th><td>262 L/day · 95.63 m³ / 95,630 L per year</td><td>Municipal allocation per resident</td><td><a href="https://opendata.swiss/en/dataset/wasserverbrauch-pro-tag-und-kopf-liter/resource/e405521e-d9eb-415b-aa42-f9f4c3510c3e">Canton Zürich municipal rate</a>, including commerce and industry</td><td>2023</td></tr>
+              <tr><th scope="row">Residents, City of Zürich</th><td>440’935</td><td>people</td><td><a href="https://statistik.admin.ch/de/news/2026-0167">FSO permanent resident population</a></td><td>2025</td></tr>
+              <tr><th scope="row">Zürich, one year (estimate)</th><td>42,166,614.05 m³ / 42,166,614,050 L</td><td>Annual municipal estimate</td><td>2023 rate × 2025 population: 440’935 residents × 262 litres × 365 days. Cross-year modelled estimate</td><td>2023 rate · 2025 population</td></tr>
+              <tr><th scope="row">Switzerland, public drinking-water production</th><td>916,000,000 m³ / 916 billion L</td><td>Annual public production</td><td><a href="https://dam-api.bfs.admin.ch/hub/api/dam/assets/36768514/master#page=2">FSO environmental statistics</a>. Excludes self-supply by commerce, industry and agriculture</td><td>2024</td></tr>
+              <tr><th scope="row">Glacier ice stock (estimate)</th><td>per glacier and year</td><td>litres of water</td><td><a href="https://doi.org/10.1002/2014RG000470">Area–volume scaling</a> using GLAMOS area and a 0.90 density ratio. Stock is separate from seasonal and annual changes</td><td>each year</td></tr>
+              <tr><th scope="row">One cube in this story (rounded)</th><td>1 billion</td><td>litres</td><td>A round unit: 100 × 100 × 100 m = 1 million m³, about 10’457 Zürich resident-years. Amounts are shown as whole cubes, the last cube partly filled; exact values are in the text.</td><td>–</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="sources-note">Hydrological year 2024/25 ends on 30 September 2025. GLAMOS fixed-date estimates include modelled values. Missing balances appear as gaps. The 2025/26 report belongs to a separate release.</p>
+      </dialog>
     </main>
 
+    <div id="bars" class="bars"></div>
+    <button type="button" id="lift" class="view-btn glass lift-btn" hidden></button>
+    <div id="hover-card" class="hover-card" role="status" aria-live="polite" hidden></div>
+    <aside id="glacier-focus" class="glacier-focus glass" aria-labelledby="focus-name" hidden>
+      <div id="focus-reading"></div>
+    </aside>
     <aside id="cube-legend" class="cube-legend" aria-label="Legend: what one cube and each colour stand for" aria-live="polite"></aside>
     <div id="tooltip" class="tooltip glass" role="dialog" aria-modal="false" aria-labelledby="tooltip-title" hidden></div>
   </body>

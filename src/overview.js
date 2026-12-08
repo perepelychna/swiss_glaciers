@@ -13,7 +13,7 @@ try {
   renderCharts(document.querySelector('#charts'), glaciers, records);
   const valueCount = records.reduce((count, row) =>
     count + [row.winter, row.summer, row.annual].filter(value => value != null).length, 0);
-  status.textContent = `${records.length} glacier-year observations · ${valueCount} balance values. Accent diamonds indicate positive annual balance.`;
+  status.textContent = `${records.length} fixed-date glacier-year estimates · ${valueCount} balance values. Accent diamonds indicate positive annual balance.`;
 
   function updateTable() {
     const glacier = glaciers.find(item => item.id === picker.property('value'));

@@ -13,8 +13,12 @@ function noise(x, z) {
   return n - Math.floor(n);
 }
 
-function priority(x, y, z, vertical) {
-  return Math.hypot(x * 0.95, z * 1.05) * radial + y * vertical + noise(x, z) * 0.8;
+function columnProfile(x, z, vertical) {
+  const radius = Math.hypot(x * 0.95, z * 1.05);
+  const angle = Math.atan2(z, x);
+  const shoulder = 1 + 0.055 * Math.sin(angle * 2 + 0.6) + 0.075 * Math.cos(angle * 3 - 0.8);
+  const slope = vertical * (1 + 0.14 * Math.sin(angle + 0.45) * Math.min(1, radius / 4));
+  return { base: radius * shoulder * radial + noise(x, z) * 0.8, slope };
 }
 
 const caches = {};
@@ -23,12 +27,13 @@ function build(radius, height, vertical) {
   const slots = [];
   for (let x = -radius; x <= radius; x++) {
     for (let z = -radius; z <= radius; z++) {
-      for (let y = 0; y < height; y++) slots.push({ x, y, z, p: priority(x, y, z, vertical) });
+      const { base, slope } = columnProfile(x, z, vertical);
+      for (let y = 0; y < height; y++) slots.push({ x, y, z, p: base + y * slope });
     }
   }
   slots.sort((a, b) => a.p - b.p || a.y - b.y || a.x - b.x || a.z - b.z);
   // Any slot outside this grid has at least this priority, so earlier slots are final.
-  const bound = Math.min((radius + 1) * 0.95 * radial, height * vertical);
+  const bound = Math.min((radius + 1) * 0.95 * 0.87 * radial, height * vertical * 0.86);
   let valid = 0;
   while (valid < slots.length && slots[valid].p < bound) valid++;
   return { slots, valid };
@@ -97,9 +102,9 @@ export function capSlots(base, count, shape = 'massif') {
 // Layers are built from 3 × 3 tiles (9 cubes) with a small gap between tiles, so nines can be counted.
 export const tileGap = 0.45;
 
-// Hover towers share one fixed 5 × 5 footprint (layers of 25; Aletsch alone uses 10 × 10); never widened to fit the
+// Towers share one fixed 8 × 8 footprint (layers of 64), Aletsch included, so heights compare; never widened to fit the
 // screen: the camera zooms out instead. Footprints that are multiples of 3 keep their 3 × 3 tiles.
-export const TOWER_SIDE = 5;
+export const TOWER_SIDE = 8;
 const tiled = side => side % 3 === 0;
 
 export function tileSpan(side) {
@@ -111,4 +116,10 @@ export function gridSlot(k, side) {
   const span = tileSpan(side);
   const gx = tiled(side) ? Math.floor(ix / 3) * tileGap : 0, gz = tiled(side) ? Math.floor(iz / 3) * tileGap : 0;
   return { x: ix + gx - span / 2, z: iz + gz - span / 2, y: Math.floor(k / (side * side)) };
+}
+
+// Keep the full cell footprint, with the signed fill anchored at its inner edge.
+export function cellFill(slotY, spacing, size, direction, fraction) {
+  const height = size * fraction;
+  return { height, y: direction * (slotY * spacing + height / 2) };
 }

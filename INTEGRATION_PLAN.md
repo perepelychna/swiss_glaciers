@@ -1,0 +1,38 @@
+# Swiss Glaciers integration plan
+
+## Workspace and current architecture
+
+Only `swiss_glaciers` is writable. The sibling `dataViz` project is the read-only authority for scientific inputs, calculations and provenance, and the reference for selected interactions. Preserve the pre-existing working-tree edits and original files in `data/` and `screens/`. Do not commit or push.
+
+| Live destination component | Current responsibilities |
+|---|---|
+| `index.html` → `src/story.js` and `src/story.css` | Four intro panels, three chapter sections and sources. Rail positions are 0, 1 and 2. Live chapter IDs are 0, 4 and 5. |
+| `#ch1`, chapter 0 | Resident, Zürich and Switzerland milestones in a 300vh section. `fillSpan()`, `updateFill()`, `fillFrame()` and `liveScale()` coordinate the fill and readings. |
+| `#ch5`, chapter 4 | Single-glacier view with selector, pills, shared year, seasonal and net readouts, histogram and brush. `shownYear5()` derives the nearest available year. |
+| `#ch6`, chapter 5 | Switzerland and five glacier columns, Volume and Specific Balance modes, shared year, combined histogram and brush totals. |
+| `src/story.js` | Owns chapter, intro, scale and fill clock, formation, flat view, stock visibility, year, glacier, brushes and inspection. `models()`, `sceneFor()`, `barsFor()` and `render()` connect data to HUD, legend and renderers. `smooth`, `setupInput()`, `detectChapter()` and `applyScroll()` manage wheel, keyboard, rail, skip and scroll. Arrow navigation mixes visible positions with sparse chapter IDs. |
+| `src/stage.js`, `src/pile.js`, `src/floor-grid.js` | One WebGL renderer and orthographic camera at `#stage`. `Pile.setTarget()`, `layout()`, `setScene()` and `tick()` drive instancing, framing and motion. Stage input owns orbit, pan, modified-wheel zoom and reset. Opening terrain uses `src/terrain.js` and `src/models.js`. |
+| `src/bars.js`, `src/histogram.js` | Live 2D bars in `#bars` and D3 history charts in the chapter HUDs. The legend, tooltip, hover card, waterline, projected pile labels and layer notes are shared overlays. |
+| `overview.html` → `src/overview.js` | Separate Vite entry with shared loader, its own cohort, D3 charts and an exact table. The older `main.js` → `water-story.js` → `cube-scene.js` chain is inactive. The README's six chapters, building/city screens and earlier cube units describe prior work. |
+
+## Stage 1 · Scientific data and scale
+
+Keep existing screens, navigation, camera behavior, animations, terrain, mountain/tower interaction, visual identity and especially the original 2D bar design. Limit changes to the scientific model, data plumbing, fractional-cell correction and directly related copy.
+
+1. Pin the existing GLAMOS **2025 r2025 fixed-date CSV**, which matches the source checksum. The story cohort is Aletsch `B36-26`, Allalin `B52-29`, Schwarzberg `B52-24`, Giétro `B82-14` and Gries `B45-04`. Keep the overview cohort and design. The story window stays at 1984/85–2024/25. Keep the 2025/26 report and r2026 records separate.
+2. Adapt the source fixed-date parser, seasonal and stock models, and annual and interval rollups into the destination's pure modules. Validate dates, unique glacier-ID/end-year keys and positive known areas. Preserve dates, attribution, signed balances and nullable components. Use `balance_mm × area_km² × 1,000` for signed m³ w.e. Use published annual values and require five valid annual volumes for each combined year, reporting coverage in the existing histogram and brush.
+3. Adapt the source normalized municipal loader and annual references using the three matching cleaned CSVs already in the destination. For one resident use the 2023 municipal rate of 262 L/day, including commerce and industry, giving **95.63 m³ / 95,630 L** per year. For Zürich use **42,166,614.05 m³ / 42,166,614,050 L**, estimated using the 2023 rate, 440,935 residents in 2025 and 365 days. Use **916 million m³ / 916 billion L** of public drinking-water production in calendar 2024, replacing the 2021 figure. The five-glacier net in 2024/25 is **−149,502,458.53 m³**, whose magnitude is **16.3%** of the national production reference. Present this as a volume comparison.
+4. Compute estimated stock separately as `0.034 × area_km²^1.375` km³ of ice and convert using a 0.90 ice-to-water density ratio. Preserve the optional stock layer and opening relief. Label the opening's 2024/25 numeric value as an area-based estimate and credit the relief separately. The source's 2016 radar-constrained estimate is based on a different method and geometry. Carry provenance and coverage wording from the source scientific registry and validation report.
+5. Keep one cube at **1,000,000 m³ / 1 billion L** and towers at **8×8**. Encode the signed volume, whole count and exact remainder and feed the same result to 3D and the existing bars. Switzerland fills 916 cubes, Zürich 42 plus 0.16661405 of one cube, and the resident allocation 0.009563% of one cube. Use the existing last-cell fill and outline mechanism at true scale and in the signed direction. Keep existing animation timing, slot order and framing logic. Keep specific balance labeled at 100 mm w.e. per cube.
+
+## Later stages · Three screens and interaction
+
+1. **Annual water use** stays at `#ch1`. Adapt the source's chapter copy from `src/water-story.js` and scroll timing from `src/atlas-navigation.js:chapterProgress()`. Use `src/narrative-handoff.js` and `src/atlas-story-data.js:waterStoryPose()` to plan the reversible handoff. Consolidate page scrolling under one navigation owner.
+2. **One country. Five glaciers.** uses the middle stop `#ch5` for a fixed 2024/25 comparison. Reuse `#ch6` row geometry and carry the Swiss pile forward. Adapt the source `annualSlots()`, `setAnnualFractions()`, `desiredFrame()`, `retargetPile()` and `camera-framing.js` ideas inside the one destination stage. Adapt `season-legend.js:cubeSample()` and `orientSeasonLegend()` to match the effective camera using the existing legend and palette.
+3. **Glacier Explorer** stays at `#ch6` with the comparison row and the original single-glacier view available as detail. Adapt `geographic-explorer.js:chooseGlacier()`, `focus()` and `renderFocusPanel()` for click-to-focus, responsive details and return to all glaciers. Include a small Switzerland location map linked to selection, with the source geometry and provenance. Reuse destination formation, stock, volume/specific and 2D controls. Adapt scrub, range and playback from `history-timeline.js:mountHistoryTimeline()` using one year state and the existing chart. Extend beyond the present timeline only if a selected source behavior requires it. Preserve the separate overview and all unspecified destination features.
+
+## Verification and handoff
+
+Reuse destination data, model, comparison, cube-layout, floor-grid and camera tests. Adapt the source scientific-audit, Swiss water, story data, arena and formatting assertions. Add regressions for all 374 story rows, release isolation, signed and nullable data, independent stock, coverage, exact water totals and net, both directions of partial fills and the 64-slot tower. Run `npm test` and `npm run build` in the destination. Where browser verification is available, compare the opening, motion, camera, tower and 2D bars. The planning baseline passed 37 destination and 78 source tests.
+
+Report changed files, integrated data, check results and unresolved problems. The next implementation stage after scientific reconciliation is deliberate navigation and the Screen 1–2 handoff. Focus, responsive details and the location inset follow in the interface stage.

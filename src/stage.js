@@ -2,8 +2,11 @@
 // All piles are laid out along the camera's horizontal axis, so the world plane y = 0
 // projects to one horizontal screen line (the equilibrium waterline).
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { capSlots, gridSlot, pileExtent, pileSlots, tileSpan } from './pile.js';
+import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
+import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
+import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
+import { capSlots, cellFill, gridSlot, pileExtent, pileSlots, tileSpan } from './pile.js';
+import { cameraHome } from './story-navigation.js';
 import { createTerrain } from './terrain.js';
 import { gridPhase, gridWeights, snapToGrid, visibleSquare } from './floor-grid.js';
 
@@ -19,12 +22,13 @@ const gap = 1.045; // slot spacing relative to cube edge
 const hex = value => new THREE.Vector3(((value >> 16) & 255) / 255, ((value >> 8) & 255) / 255, (value & 255) / 255);
 
 export const palettes = {
-  // Urban water and glacier ice share one deep blue: the same resource.
-  urban: { top: 0x2563eb, left: 0x1d4ed8, right: 0x1e3a8a, edge: 0x93c5fd, opacity: 1, edgeWidth: 0.07 },
-  body: { top: 0x2563eb, left: 0x1d4ed8, right: 0x1e3a8a, edge: 0x93c5fd, opacity: 1, edgeWidth: 0.07 },
-  ice: { top: 0xf8fafc, left: 0xe0f2fe, right: 0x94a3b8, edge: 0xffffff, opacity: 1, edgeWidth: 0.07 },
-  melt: { top: 0x38bdf8, left: 0x0ea5e9, right: 0x0284c7, edge: 0xbae6fd, opacity: 0.8, edgeWidth: 0.08 },
-  building: { top: 0x1e3a8a, left: 0x172554, right: 0x0f1d45, edge: 0x60a5fa, opacity: 0.55, edgeWidth: 0.02, windows: 1 },
+  // Water people use: a fourth blue (indigo), so it never reads as the deep-blue glacier ice,
+  // the white winter snow or the cyan meltwater.
+  urban: { top: 0x8f96f8, left: 0x7883f4, right: 0x4d53c4, edge: 0xc7d2fe, opacity: 1, edgeWidth: 0.07 },
+  body: { top: 0x3b73bc, left: 0x2b5f9f, right: 0x174683, edge: 0x93c5fd, opacity: 1, edgeWidth: 0.07 },
+  ice: { top: 0xf0f7fb, left: 0xd7e6ef, right: 0xb6c8d2, edge: 0xffffff, opacity: 1, edgeWidth: 0.07 },
+  melt: { top: 0x6eddf2, left: 0x35b8d6, right: 0x197796, edge: 0xbae6fd, opacity: 0.8, edgeWidth: 0.08 },
+  building: { top: 0x174683, left: 0x172554, right: 0x0f1d45, edge: 0x60a5fa, opacity: 0.55, edgeWidth: 0.02, windows: 1 },
 };
 
 const vertexShader = /* glsl */`
@@ -109,21 +113,106 @@ function cubeMaterial(kind) {
 }
 
 const sharedGeometry = cubeGeometry();
-let glowTexture = null;
-function contactGlowTexture() {
-  if (glowTexture) return glowTexture;
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 128;
-  const ctx = canvas.getContext('2d');
-  const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
-  g.addColorStop(0, 'rgba(125, 211, 252, 0.9)');
-  g.addColorStop(0.45, 'rgba(56, 189, 248, 0.35)');
-  g.addColorStop(1, 'rgba(56, 189, 248, 0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 128, 128);
-  glowTexture = new THREE.CanvasTexture(canvas);
-  return glowTexture;
+
+// Meltwater at the 0 m³ plane as an uneven puddle: the outline is a circle bent by a few slow,
+// low-frequency waves with their own phases per glacier, so it never reads as a perfect ring.
+// `ring` draws a soft band at the outline; otherwise a glow that fades from the centre outward.
+// The glow takes the colour of what touches the plane: cyan meltwater by default, indigo for water people use.
+const glowColours = {
+  default: [new THREE.Color(0.49, 0.827, 0.988), new THREE.Color(0.22, 0.741, 0.973)],
+  urban: [new THREE.Color(0x9aa0fa), new THREE.Color(0x7883f4)],
+};
+function puddleMaterial({ ring = false, kind = 'default' } = {}) {
+  const [inner, outer] = glowColours[kind] ?? glowColours.default;
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uTime: { value: 0 },
+      uSeed: { value: new THREE.Vector4() },
+      uAmp: { value: 0.1 },
+      uOpacity: { value: 0 },
+      uInner: { value: inner },
+      uOuter: { value: outer },
+    },
+    vertexShader: /* glsl */`
+      varying vec2 vP;
+      void main() {
+        vP = position.xz;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */`
+      uniform float uTime;
+      uniform vec4 uSeed;
+      uniform float uAmp;
+      uniform float uOpacity;
+      uniform vec3 uInner;
+      uniform vec3 uOuter;
+      varying vec2 vP;
+      void main() {
+        float a = atan(vP.y, vP.x);
+        float n = 1.0 + uAmp * (0.55 * sin(2.0 * a + uSeed.x + uTime * 0.35) + 0.32 * sin(3.0 * a + uSeed.y - uTime * 0.27)
+          + 0.2 * sin(5.0 * a + uSeed.z + uTime * 0.5) + 0.12 * sin(7.0 * a + uSeed.w - uTime * 0.62));
+        float q = length(vP) / n;
+        ${ring
+          ? `float alpha = smoothstep(0.84, 0.93, q) * (1.0 - smoothstep(0.96, 1.0, q));
+        vec3 colour = vec3(0.404, 0.91, 0.976);`
+          : `float alpha = q < 0.45 ? mix(0.9, 0.35, q / 0.45) : mix(0.35, 0.0, clamp((q - 0.45) / 0.55, 0.0, 1.0));
+        vec3 colour = mix(uInner, uOuter, smoothstep(0.0, 0.45, q));`}
+        if (alpha * uOpacity < 0.002) discard;
+        gl_FragColor = vec4(colour, alpha * uOpacity);
+      }
+    `,
+  });
 }
+// Radar-like pulse under a melting glacier (a metaphor for the melt): faint wavefronts drifting outward
+// and a soft glow, inside the same uneven, water-like outline. No rotating sweep line.
+function radarMaterial() {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    uniforms: { uTime: { value: 0 }, uSeed: { value: new THREE.Vector4() }, uOpacity: { value: 0 } },
+    vertexShader: /* glsl */`
+      varying vec2 vP;
+      void main() {
+        vP = position.xz;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */`
+      uniform float uTime;
+      uniform vec4 uSeed;
+      uniform float uOpacity;
+      varying vec2 vP;
+      void main() {
+        float a = atan(vP.y, vP.x);
+        float n = 1.0 + 0.09 * sin(3.0 * a + uSeed.x + uTime * 0.21) + 0.06 * sin(5.0 * a + uSeed.y - uTime * 0.17) + 0.04 * sin(9.0 * a + uSeed.z + uTime * 0.3);
+        float q = length(vP) / n;
+        if (q > 1.0) discard;
+        float glow = 0.12 * (1.0 - q) * (0.85 + 0.15 * sin(uTime * 0.6 + uSeed.w)); // soft, slowly breathing
+        float f = fract(q * 3.5 - uTime * 0.12);
+        float wave = smoothstep(0.86, 0.98, f) * (1.0 - smoothstep(0.98, 1.0, f));
+        float edge = 1.0 - smoothstep(0.82, 1.0, q);
+        float alpha = (glow + 0.3 * wave) * edge * smoothstep(0.08, 0.3, q);
+        if (alpha * uOpacity < 0.002) discard;
+        gl_FragColor = vec4(mix(vec3(0.49, 0.83, 0.99), vec3(0.4, 0.91, 0.98), q), alpha * uOpacity);
+      }
+    `,
+  });
+}
+// Wide outline lines are sized in screen pixels: their materials follow the canvas size.
+const outlineMaterials = new Set();
+const outlineSize = new THREE.Vector2();
+const seedOf = (id, k) => {
+  let h = 2166136261;
+  for (const c of `${id}:${k}`) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  return [0, 1, 2, 3].map(i => ((h >>> (i * 8)) & 255) / 255 * Math.PI * 2);
+};
 // Plain (non-instanced) cube for the building floors: aAlpha fixed at 1 per vertex.
 const solidGeometry = sharedGeometry.clone();
 solidGeometry.setAttribute('aAlpha', new THREE.BufferAttribute(new Float32Array(24).fill(1), 1));
@@ -160,6 +249,7 @@ class Pile {
     this.dirty = true;
     this.split = 1;
     this.ripples = null;
+    this.radar = null;
     this.shape = null;
     this.drip = true;
     this.offset = 0; // first slot of the shape (white winter cubes continue on top of the ice body)
@@ -170,8 +260,14 @@ class Pile {
     // one holds the remainder (`fill` of a cube) and keeps an outline of its full size.
     this.fillMode = false;
     this.fill = 1;
-    this.outline = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)),
-      new THREE.LineBasicMaterial({ color: 0x93c5fd, transparent: true, opacity: 0.55, depthWrite: false }));
+    // A clear frame, wider and brighter than the floor grid lines, so the cube's full size reads at once.
+    const outlineMaterial = new LineMaterial({
+      color: kind === 'urban' ? 0xdfe3ff : palettes[kind]?.edge ?? 0x93c5fd,
+      linewidth: 1.6, transparent: true, opacity: 0, depthWrite: false,
+    });
+    outlineMaterials.add(outlineMaterial);
+    this.outline = new LineSegments2(
+      new LineSegmentsGeometry().fromEdgesGeometry(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1))), outlineMaterial);
     this.outline.visible = false;
     this.outline.frustumCulled = false;
     stage.scene.add(this.outline);
@@ -204,11 +300,12 @@ class Pile {
     if (count !== this.count) {
       this.growFrom = Math.min(this.count, count);
       this.clock = 0;
+      this.outlineFade = 0; // the partial cube's frame waits until the pile has settled
     }
     this.count = count;
     const fillMode = Boolean(spec.fillMode);
-    const fill = fillMode ? Math.max(0, Math.min(1, spec.fill ?? 1)) : 1;
-    if (fillMode !== this.fillMode || Math.abs(fill - this.fill) > 1e-6) this.dirty = true;
+    const fill = Math.max(0, Math.min(1, spec.fill ?? 1));
+    if (fillMode !== this.fillMode || fill !== this.fill) this.dirty = true;
     this.fillMode = fillMode;
     this.fill = fill;
     if (spec.edge) this.edgeTarget = spec.edge;
@@ -220,8 +317,12 @@ class Pile {
     if (offset !== this.offset) { this.offset = offset; this.slots = []; this.dirty = true; }
     this.grid = spec.grid ?? null;
     this.ringRadius = spec.ringRadius ?? 0; // rings sized to the glacier body above, not just the meltwater
+    const wasFixed = this.fixedAlign;
     this.fixedAlign = Boolean(spec.aligned && this.grid);
     if (this.fixedAlign) this.alignTarget = 1;
+    // Tower → Mountain: the tower settles back into its mound (it stayed raised but was framed as a
+    // mound, so its top ran off screen). A hover raises it again through setAligned.
+    else if (wasFixed) this.alignTarget = 0;
     if (Boolean(spec.cap) !== Boolean(this.cap)) { this.cap = Boolean(spec.cap); this.slots = []; this.dirty = true; }
     if (!this.grid) this.alignTarget = 0;
     this.drip = spec.drip !== false;
@@ -282,9 +383,28 @@ class Pile {
 
     const drip = this.drip && this.kind === 'melt' && this.dir < 0 && this.count > 3 && this.align < 0.995;
     this.updateRipples(time, reduced, drip, this.count > 0 && this.kind !== 'building' && !this.offset);
+    this.updateOutline(dt, reduced);
     if (!changed && !drip) return;
     this.dirty = false;
     this.write(time, reduced, drip);
+  }
+
+  // The frame of the partly filled last cube fades in only once every cube has arrived, so it never
+  // runs from cube to cube while a pile builds. A lone cube (one resident) gets a clear frame; in a
+  // larger pile it is a little quieter.
+  updateOutline(dt, reduced) {
+    // Building, rearranging (mountain ↔ tower) or resizing all count as motion; the frame waits for stillness.
+    const moving = this.clock < 0.4 || (this.progress[this.count - 1] ?? 0) < 1
+      || this.align !== this.alignTarget || this.edge !== this.edgeTarget || this.u !== this.uTarget;
+    this.stillFor = moving ? 0 : (this.stillFor ?? 0) + dt;
+    const settled = this.count > 0 && this.stillFor > 0.2;
+    const target = settled ? 1 : 0;
+    this.outlineFade = reduced ? target : approach(this.outlineFade ?? 0, target, 4, dt);
+    const single = this.count <= 1;
+    const material = this.outline.material;
+    material.opacity = this.outlineFade * (single ? 0.9 : 0.6);
+    material.linewidth = single ? 1.6 : 1.3;
+    this.outline.visible = Boolean(this.outlineAt) && material.opacity > 0.01;
   }
 
   setSplit(value) {
@@ -295,19 +415,21 @@ class Pile {
   updateRipples(time, reduced, active, contact) {
     if (!this.ripples && !contact) return;
     if (!this.glow) {
-      this.glow = new THREE.Mesh(
-        new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2),
-        new THREE.MeshBasicMaterial({ map: contactGlowTexture(), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }),
-      );
+      this.glow = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 2.6).rotateX(-Math.PI / 2), puddleMaterial({ kind: this.kind }));
+      this.glow.material.uniforms.uSeed.value.fromArray(seedOf(this.id, 'glow'));
       this.glow.renderOrder = 6;
       this.stage.scene.add(this.glow);
     }
+    if (!this.radar) {
+      this.radar = new THREE.Mesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), radarMaterial());
+      this.radar.material.uniforms.uSeed.value.fromArray(seedOf(this.id, 'radar'));
+      this.radar.renderOrder = 5;
+      this.stage.scene.add(this.radar);
+    }
     if (!this.ripples) {
-      this.ripples = [0, 1].map(() => {
-        const ring = new THREE.Mesh(
-          new THREE.RingGeometry(0.92, 1, 64).rotateX(-Math.PI / 2),
-          new THREE.MeshBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }),
-        );
+      this.ripples = [0, 1].map(k => {
+        const ring = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 2.8).rotateX(-Math.PI / 2), puddleMaterial({ ring: true }));
+        ring.material.uniforms.uSeed.value.fromArray(seedOf(this.id, k));
         ring.renderOrder = 6;
         this.stage.scene.add(ring);
         return ring;
@@ -321,7 +443,19 @@ class Pile {
     if (contact) {
       this.glow.scale.set(radius * 1.5, 1, radius * 1.5);
       this.glow.position.set(base.x, 0.001 * this.edge, base.z);
-      this.glow.material.opacity = 0.45 * this.split * Math.min(1, this.progress[0] || 0) * (1 - this.dim * 0.7);
+      const g = this.glow.material.uniforms;
+      g.uTime.value = reduced ? 0 : time;
+      g.uAmp.value = 0.12;
+      g.uOpacity.value = (this.kind === 'urban' ? 0.3 : 0.45) * this.split * Math.min(1, this.progress[0] || 0) * (1 - this.dim * 0.7);
+    }
+    this.radar.visible = active;
+    if (active) {
+      const rr = radius * 2.4;
+      this.radar.scale.set(rr, 1, rr);
+      this.radar.position.set(base.x, 0.0015 * this.edge, base.z);
+      const u = this.radar.material.uniforms;
+      u.uTime.value = reduced ? 1.3 : time;
+      u.uOpacity.value = this.split * (1 - this.dim * 0.7);
     }
     this.ripples.forEach((ring, k) => {
       ring.visible = active;
@@ -330,7 +464,11 @@ class Pile {
       const r = radius * (0.7 + 1.5 * phase);
       ring.scale.set(r, 1, r);
       ring.position.set(base.x, 0.002 * this.edge, base.z);
-      ring.material.opacity = (reduced ? 0.22 : 0.55 * (1 - phase) ** 1.5) * this.split * (1 - this.dim * 0.7);
+      // Each ripple spreads unevenly, like water finding its way: the outline grows rougher as it widens.
+      const u = ring.material.uniforms;
+      u.uTime.value = reduced ? 0 : time;
+      u.uAmp.value = 0.08 + 0.16 * phase;
+      u.uOpacity.value = (reduced ? 0.22 : 0.55 * (1 - phase) ** 1.5) * this.split * (1 - this.dim * 0.7);
     });
   }
 
@@ -342,9 +480,14 @@ class Pile {
     const dripCount = drip ? Math.min(10, Math.max(1, Math.round(this.count * 0.04))) : 0;
     const split = this.split;
     const alpha = this.mesh.geometry.getAttribute('aAlpha');
-    let maxLayer = 1;
-    if (split < 1) for (let i = 0; i < this.count; i++) maxLayer = Math.max(maxLayer, this.slots[i].y + 1);
     const al = this.grid ? ease(this.align) : 0;
+    // The split reveal runs over the layers as they are shown: the mound's, or the much taller
+    // tower's while aligned. (Measuring only the mound hid every tower cube above the mound's height.)
+    let maxLayer = 1;
+    if (split < 1) for (let i = 0; i < this.count; i++) {
+      const y = al > 0 ? this.slots[i].y + (gridSlot(this.grid.start + i, this.grid.side).y - this.slots[i].y) * al : this.slots[i].y;
+      maxLayer = Math.max(maxLayer, y + 1);
+    }
     this.outlineAt = null;
     for (let i = 0; i < this.length; i++) {
       let slot = this.slots[i];
@@ -359,22 +502,29 @@ class Pile {
       const s = Math.max(p, 1e-4) * size;
       let sy = s, sxz = s;
       let y = (slot.y + 0.5) * sp * this.dir + (1 - p) * sp * 3;
-      if (this.fillMode) {
-        // Water rises inside a fixed cube: full width at once, height grows from the floor.
-        const level = Math.max(1e-4, p * (i === this.count - 1 ? Math.max(this.fill, 0.02) : 1));
-        sxz = size; sy = level * size;
-        y = slot.y * sp + sy / 2;
-        if (i === this.count - 1 && this.fill < 0.999) this.outlineAt = { x: base.x + slot.x * sp, y: slot.y * sp + size / 2, z: base.z + slot.z * sp, size };
+      const partial = i === this.count - 1 && this.fill < 1;
+      if (this.fillMode || partial) {
+        const fill = cellFill(slot.y, sp, size, this.dir, p * (partial ? this.fill : 1));
+        sxz = size;
+        sy = fill.height;
+        y = fill.y;
+        if (partial) this.outlineAt = {
+          x: base.x + slot.x * sp,
+          y: cellFill(slot.y, sp, size, this.dir, 1).y,
+          z: base.z + slot.z * sp,
+          size,
+        };
       }
       let a = 1;
       if (split < 1) {
         // Split reveal: layers emerge from the 0 m³ plane outward (ice up, melt down).
         const f = slot.y / maxLayer;
-        const r = Math.max(0, Math.min(1, (split - f) * 5));
+        // A tower is for counting, so every cube stays visible: the reveal only plays on the mound.
+        const r = Math.max(0, Math.min(1, (split - f) * 5)) * (1 - al) + al;
         a *= r;
         y -= (1 - r) * sp * 1.2 * this.dir;
       }
-      if (i >= this.count - dripCount && i < this.count) {
+      if (!partial && i >= this.count - dripCount && i < this.count) {
         // Lowest meltwater cubes detach as intact cubes, sink and fade out, then return.
         // Drift eases out as the pile settles into its counting grid on hover.
         const still = 1 - al;
@@ -390,7 +540,7 @@ class Pile {
       array[o + 12] = base.x + slot.x * sp; array[o + 13] = y; array[o + 14] = base.z + slot.z * sp; array[o + 15] = 1;
     }
     this.mesh.count = this.length;
-    this.outline.visible = Boolean(this.outlineAt);
+    if (!this.outlineAt) this.outline.visible = false;
     if (this.outlineAt) { const o = this.outlineAt; this.outline.position.set(o.x, o.y, o.z); this.outline.scale.setScalar(o.size * 1.002); }
     this.mesh.instanceMatrix.needsUpdate = true;
     alpha.needsUpdate = true;
@@ -425,6 +575,15 @@ export function towerBounds({ count, edge, u = 0, dir = 1, depth = 0, grid = nul
   return boxBounds(viewRight.clone().multiplyScalar(u).addScaledVector(horizontalBack, -depth), [ox - half, ox + half], ys, [oz - half, oz + half]);
 }
 
+// Up direction used to measure heights for framing: the home view's, or a tilted scene's (screens
+// 02–03 look from slightly below the 0 m³ plane, where towers project taller).
+let frameUp = viewUp.clone();
+function upAt(elevation) {
+  const dir = new THREE.Vector3(Math.cos(elevation) * Math.sin(HOME_AZIMUTH), Math.sin(elevation), Math.cos(elevation) * Math.cos(HOME_AZIMUTH));
+  const up = new THREE.Vector3().crossVectors(dir, viewRight).negate().normalize();
+  return up.y < 0 ? up.negate() : up;
+}
+
 function boxBounds(origin, xs, ys, zs) {
   let l = Infinity, r = -Infinity, b = Infinity, t = -Infinity;
   const v = new THREE.Vector3();
@@ -432,7 +591,7 @@ function boxBounds(origin, xs, ys, zs) {
   for (const x of xs) for (const y of ys) for (const z of zs) {
     v.set(origin.x + x, origin.y + y, origin.z + z);
     min.min(v); max.max(v);
-    const a = v.dot(viewRight), c = v.dot(viewUp);
+    const a = v.dot(viewRight), c = v.dot(frameUp);
     l = Math.min(l, a); r = Math.max(r, a); b = Math.min(b, c); t = Math.max(t, c);
   }
   return { l, r, b, t, min, max };
@@ -447,56 +606,6 @@ function union(list) {
   }));
 }
 
-function makePerson(renderer) {
-  // Classic user silhouette: an arch torso (width ≈ height) with straight rounded sides and a
-  // flat base, a proportional sphere head and a clear neck gap. Satin, not gloss, so it sits
-  // with the matte cubes. Icon units, then scaled to a 1.75 m resident.
-  const material = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.48, metalness: 0.08, emissive: 0x0a1f52, emissiveIntensity: 0.25 });
-  try {
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    material.envMap = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    material.envMapIntensity = 0.35;
-    pmrem.dispose();
-  } catch { /* lights alone still shade it */ }
-
-  const R = 0.5;          // torso half-width
-  const shoulder = 0.48;  // height where the sides start to round over
-  const top = 1.0;        // torso height = torso width
-  const profile = [new THREE.Vector2(0, 0), new THREE.Vector2(R * 0.97, 0), new THREE.Vector2(R, 0.03)];
-  for (let i = 1; i <= 6; i++) profile.push(new THREE.Vector2(R, 0.03 + (shoulder - 0.03) * (i / 6)));
-  for (let i = 1; i <= 28; i++) {
-    const a = (i / 28) * Math.PI / 2;
-    const k = 2.2; // gently squared arch: rounded shoulders, not a dome
-    profile.push(new THREE.Vector2(R * Math.cos(a) ** (2 / k), shoulder + (top - shoulder) * Math.sin(a) ** (2 / k)));
-  }
-  profile.push(new THREE.Vector2(0, top));
-  const torso = new THREE.Mesh(new THREE.LatheGeometry(profile, 64), material);
-  const headR = 0.3;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(headR, 40, 28), material);
-  head.position.y = top + 0.07 + headR; // 7 cm neck gap
-  const figure = new THREE.Group();
-  figure.add(torso, head);
-  figure.scale.setScalar(1.75 / (head.position.y + headR));
-
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 64;
-  const ctx = canvas.getContext('2d');
-  const gradient = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
-  gradient.addColorStop(0, 'rgba(0,0,0,0.6)');
-  gradient.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = gradient;
-  ctx.fillRect(0, 0, 64, 64);
-  const shadow = new THREE.Mesh(
-    new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(canvas), transparent: true, depthWrite: false }),
-  );
-  shadow.scale.set(1.9, 1, 1.9);
-  shadow.position.set(-0.15, 0.003, -0.1);
-  shadow.renderOrder = 2;
-  const group = new THREE.Group();
-  group.add(shadow, figure);
-  return group;
-}
 
 function makeEquilibrium() {
   // The 0 m³ datum as a true y = 0 plane: a world-aligned grid (same axes as the cube edges)
@@ -555,8 +664,10 @@ function makeEquilibrium() {
         // Infinite-feeling grid: a smooth elliptical fade toward the viewport edges, no border, no line.
         vec2 v = vec2(dot(vWorld - uCentre, uRight) / (uHalf * 1.05), dot(vWorld - uCentre, uBack) / (uHalf * 0.62));
         float fade = 1.0 - smoothstep(0.15, 1.0, length(v));
-        float alpha = fade * (0.05 + 0.45 * lines);
+        float alpha = fade * (0.05 + 0.61 * lines); // lines about a third brighter than before (0.45)
         vec3 colour = uColor;
+        // Seen from below, the plane stays a light guide rather than a solid floor.
+        if (!gl_FrontFacing) alpha *= 0.55;
         gl_FragColor = vec4(colour, alpha * uOpacity);
       }
     `,
@@ -616,10 +727,6 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
   };
 
   // Person (chapter 01), true scale in metres.
-  const person = makePerson(renderer);
-  person.scale.setScalar(1e-4);
-  scene.add(person);
-  const personState = { scale: 0, target: 0, u: 0 };
 
   // Building (chapter 02): one slab per floor.
   const floorMaterial = cubeMaterial('building');
@@ -690,11 +797,14 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
   let columnCentres = []; // u of each column centre in columns mode
   let initialised = false;
   const zoom = { value: 1, target: 1 };
+  // The 'lift': a vertical ride of the view (world metres up), to see a tower taller than the screen.
+  const lift = { value: 0, target: 0 };
   // Orbit: yaw/pitch away from the home view about the frame's pivot on the 0 m³ plane, plus a user zoom.
   const orbit = { yaw: 0, pitch: 0, zoom: 1, yawT: 0, pitchT: 0, zoomT: 1, pan: new THREE.Vector3(), panT: new THREE.Vector3() };
   let controlsOn = true; // off in the intro: the camera follows the story only
   const minElevation = -70 * Math.PI / 180, maxElevation = 88 * Math.PI / 180;
   const tilt = { value: 0, target: 0 }; // scene-directed change of elevation (intro camera moves)
+  const frameUpFor = () => (spec.frameTilt ? upAt(HOME_ELEVATION + (spec.tilt ?? 0)) : viewUp.clone());
   const glass = { u: 0, target: null };
   const listeners = [];
 
@@ -710,12 +820,24 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
   // zooms out to keep every cube of the 5 × 5 tower in view instead of widening the footprint.
   let alignedIds = new Set();
   const towerOf = (p, extra = {}) => (p.frameTower ? towerBounds({ ...p, ...extra, flat: !(p.aligned || alignedIds.has(p.id)) }) : null);
+  // What a pile needs on screen: its tower alone while it stands fixed as a tower (Tower view, 2D side
+  // view), so the unused mound footprint doesn't push the camera back; otherwise mound and tower.
+  const frameOf = (p, extra = {}) => (p.aligned && p.grid && p.frameTower ? towerOf(p, extra) : union([pileBounds({ ...p, ...extra }), towerOf(p, extra)]));
 
   function layout(keepPiles = false) {
     const aspect = size.width / size.height;
     const safe = spec.safe;
-    const yW = spec.waterline;
+    let yW = spec.waterline;
     const sx = safe.x1 - safe.x0;
+    // autoWaterline: put the 0 m³ line where what rises above and what hangs below both fit best
+    // (largest scale), so neither the gains nor the melt is squeezed. Kept between 15% and 85%.
+    const placeWaterline = box => {
+      if (!spec.autoWaterline || !box) return;
+      const up = Math.max(0, box.t), down = Math.max(0, -box.b);
+      if (up + down <= 0) return;
+      const w = (up * safe.y0 + down * safe.y1) / (up + down);
+      yW = Math.max(safe.y0 + 0.15 * (safe.y1 - safe.y0), Math.min(safe.y1 - 0.15 * (safe.y1 - safe.y0), w));
+    };
     const needVertical = box => Math.max(
       box ? box.t / (safe.y1 - yW) : 0,
       box && box.b < 0 ? -box.b / (yW - safe.y0) : 0,
@@ -729,44 +851,44 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
       const columnBox = Array.from({ length: count }, () => null);
       const boxes = [];
       for (const p of columnPiles) {
-        const b = union([pileBounds({ ...p, u: 0 }), towerOf(p, { u: 0 })]);
+        // frameCount: a tower far taller than the rest is framed only up to the others' scale.
+        const b = frameOf(p, { u: 0, count: p.frameCount ?? p.count });
         if (!b) continue;
         boxes.push(b);
         columnBox[p.column] = union([columnBox[p.column], b]);
       }
       const all = union(boxes);
+      placeWaterline(all);
       const minWidth = spec.columns.minSpacing ?? 0;
-      // An unobserved glacier keeps a readable slot for its name and 'No data' tag.
-      const widths = columnBox.map(b => (b ? Math.max(b.r - b.l, minWidth * 0.7) : minWidth * 1.6));
-      const gutter = Math.max(minWidth * 0.5, Math.max(...widths) * 0.16);
+      // Columns are packed tightly, left to right with small equal gaps, and the group is centred:
+      // Switzerland (column 0) first, the glaciers to its right, all as large as the screen allows.
+      // An unobserved glacier keeps a narrow slot for its 'No data' tag.
+      const slot = (columnPiles[0]?.edge ?? 1) * gap;
+      const widths = columnBox.map(b => (b ? Math.max(b.r - b.l, minWidth * 0.6) : minWidth * 1.2));
+      const gutter = Math.max(slot * 2.5, minWidth * 0.25, Math.max(...widths) * 0.05);
       const lead = spec.columns.leadGap ? gutter * spec.columns.leadGap : 0; // extra space after column 0 (divider)
-      const need = widths.reduce((a, w) => a + w, 0) + gutter * count + lead;
+      const need = widths.reduce((a, w) => a + w, 0) + gutter * (count - 1) + lead;
       const halfH = Math.max(needVertical(all), need / (sx * aspect), 1e-3);
-      const avail = sx * halfH * aspect;
-      const pad = (avail - need) / count; // share any spare width evenly
-      let x = -avail / 2;
-      const centres = widths.map((w, i) => { const c = x + (w + gutter + pad) / 2; x += w + gutter + pad + (i === 0 ? lead : 0); return c; });
+      let x = -need / 2;
+      const centres = widths.map((w, i) => { const c = x + w / 2; x += w + gutter + (i === 0 ? lead : 0); return c; });
       columnCentres = centres;
       for (const p of columnPiles) {
         const b = columnBox[p.column];
-        p.u = centres[p.column] - (b ? (b.l + b.r) / 2 : 0);
-        // Same lattice for every glacier: on the five-cube lines where the gaps leave room for it.
-        const slot = p.edge * gap;
-        p.u = snapToGrid(p.u, slot, gutter > slot * 6 ? 5 : 1);
+        // Snap to whole cube slots only (≤ 0.7 slot of shift), so neighbours never move into each other.
+        p.u = snapToGrid(centres[p.column] - (b ? (b.l + b.r) / 2 : 0), slot, 1);
       }
       const first = centres[0] - widths[0] / 2, lastR = centres[count - 1] + widths[count - 1] / 2;
       const pivot = viewRight.clone().multiplyScalar((first + lastR) / 2);
       if (all?.min) pivot.y = (all.min.y + all.max.y) / 2;
       target = { cx: -((safe.x0 + safe.x1) / 2) * halfH * aspect, halfH, yW, pivot, reach: reachOf(all) };
     } else {
-      const boxes = spec.piles.map(p => union([pileBounds(p), towerOf(p)]));
+      const boxes = spec.piles.map(p => frameOf(p, { count: p.frameCount ?? p.count }));
       if (spec.terrain?.frame && terrain.bounds) {
         // Frame a part of the mountain: `frame` < 1 pushes the camera in, so the slopes fill the view.
         const b = terrain.bounds, f = spec.terrain.frame;
         const c = b.getCenter(new THREE.Vector3()), h = b.getSize(new THREE.Vector3()).multiplyScalar(f / 2);
         boxes.push(boxBounds(new THREE.Vector3(c.x, 0, c.z), [-h.x, h.x], [0, b.max.y * f], [-h.z, h.z]));
       }
-      if (spec.person) boxes.push(boxBounds(viewRight.clone().multiplyScalar(spec.person.u), [-0.6, 0.6], [0, 1.75], [-0.6, 0.6]));
       if (spec.city) {
         const w = spec.city.edge * 4.6;
         boxes.push(boxBounds(viewRight.clone().multiplyScalar(spec.city.u), [-w, w], [0, spec.city.edge * 2], [-w, w]));
@@ -777,9 +899,11 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
         boxes.push(boxBounds(viewRight.clone().multiplyScalar(u), [-width / 2, width / 2], [0, Math.max(n, 4) * height], [-depth / 2, depth / 2]));
       }
       const all = union(boxes) ?? { l: -1, r: 1, b: 0, t: 1 };
-      const halfH = Math.max(needVertical(all), (all.r - all.l) / (sx * aspect), 1e-3);
-      const pivot = all.min ? all.min.clone().add(all.max).multiplyScalar(0.5) : viewRight.clone().multiplyScalar((all.l + all.r) / 2);
-      target = { cx: (all.l + all.r) / 2 - ((safe.x0 + safe.x1) / 2) * halfH * aspect, halfH, yW, pivot, reach: reachOf(all) };
+      placeWaterline(all);
+      const width = spec.anchor == null ? all.r - all.l : 2 * Math.max(Math.abs(all.l - spec.anchor), Math.abs(all.r - spec.anchor));
+      const halfH = Math.max(needVertical(all), width / (sx * aspect), 1e-3);
+      const pivot = spec.anchor ? new THREE.Vector3() : all.min ? all.min.clone().add(all.max).multiplyScalar(0.5) : viewRight.clone().multiplyScalar((all.l + all.r) / 2);
+      target = { cx: (spec.anchor ?? (all.l + all.r) / 2) - ((safe.x0 + safe.x1) / 2) * halfH * aspect, halfH, yW, pivot, reach: reachOf(all) };
     }
     if (!keepPiles || spec.columns) applyPiles(false);
   }
@@ -807,16 +931,14 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
 
   function setScene(next, { instant = false } = {}) {
     spec = next;
+    frameUp = frameUpFor();
     layout();
     applyPiles(instant || !initialised);
-    // The glass surface is centred on the content (piles, person, building), not the screen.
+    // The glass surface is centred on the content (piles and building), not the screen.
     const us = spec.piles.filter(p => p.count > 0 && p.u != null).map(p => p.u);
-    if (spec.person) us.push(spec.person.u);
     if (spec.building) us.push(spec.building.u);
     glass.target = us.length ? (Math.min(...us) + Math.max(...us)) / 2 : null;
     if (instant || !initialised) glass.u = glass.target ?? 0;
-    personState.target = spec.person ? 1 : 0;
-    if (spec.person) personState.u = spec.person.u;
     buildingState.floors = spec.building?.floors ?? 0;
     if (spec.building) buildingState.uTarget = spec.building.u;
     cityState.target = spec.city ? 1 : 0;
@@ -825,11 +947,9 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
     tilt.target = spec.tilt ?? 0;
     floorState.target = spec.floor ? 1 : 0;
     if (spec.floor) floorState.edge = spec.floor.edge;
-    if (spec.valley) Object.assign(valleyState, spec.valley, { target: 1 });
-    else valleyState.target = 0;
+    valleyState.target = 0; // the decorative line mountains are retired: never shown
     if (instant || !initialised) {
       Object.assign(frame, target, { pivot: target.pivot.clone() });
-      personState.scale = personState.target;
       buildingState.u = buildingState.uTarget;
       floors.forEach((mesh, i) => { mesh.userData.progress = i < buildingState.floors ? 1 : 0; });
       valleyState.opacity = valleyState.target;
@@ -846,6 +966,7 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
     const h = hb * orbit.zoom;
     const halfW = h * aspect;
     const pivot = frame.pivot.clone().add(orbit.pan);
+    pivot.y += lift.value;
     // Where the pivot sits on screen in the home view (NDC): same placement as the layout's frame.
     // Measured in the story's own camera (home angle plus any scene tilt), against the anchor
     // point that the layout puts at the frame centre on the 0 m³ line.
@@ -857,9 +978,13 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
     const px = rel.dot(viewRight) / (hb * aspect);
     const py = frame.yW + rel.dot(upS) / hb;
     // Far enough back that the tallest tower never crosses the near plane (that showed as black).
-    const distance = Math.max(frame.halfH * 40 + 50, frame.reach * 3 + h * 4);
-    camera.near = Math.max(0.01, distance - frame.reach * 2 - h * 4);
-    camera.far = distance + frame.reach * 2 + h * 4;
+    // Clip range: generous, so no cube is ever cut off while a tower rises faster than the framing
+    // follows, or after panning far from the pivot. An orthographic depth buffer is linear, so a wide
+    // range costs no precision where it matters.
+    const reach = Math.max(frame.reach, target.reach) + orbit.pan.length() + h * 4;
+    const distance = Math.max(frame.halfH * 40 + 50, reach * 3);
+    camera.near = 1;
+    camera.far = distance + reach * 3 + 1e5;
     const el = Math.max(minElevation, Math.min(maxElevation, HOME_ELEVATION + orbit.pitch + tilt.value));
     const az = HOME_AZIMUTH + orbit.yaw;
     const dir = new THREE.Vector3(Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az));
@@ -1000,6 +1125,7 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
     frame.reach += (target.reach - frame.reach) * k;
     orbit.pan.lerp(orbit.panT, reduced ? 1 : 1 - Math.exp(-dt * 14));
     zoom.value = reduced ? zoom.target : approach(zoom.value, zoom.target, 8, dt);
+    lift.value = reduced ? lift.target : approach(lift.value, lift.target, 1.6, dt);
     tilt.value = reduced ? tilt.target : approach(tilt.value, tilt.target, 2.2, dt);
     orbit.yaw = reduced ? orbit.yawT : approach(orbit.yaw, orbit.yawT, 14, dt);
     orbit.pitch = reduced ? orbit.pitchT : approach(orbit.pitch, orbit.pitchT, 14, dt);
@@ -1008,10 +1134,6 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
 
     for (const item of piles.values()) item.update(dt, t, reduced);
 
-    personState.scale = reduced ? personState.target : approach(personState.scale, personState.target, 7, dt);
-    person.visible = personState.scale > 0.01;
-    person.scale.setScalar(Math.max(1e-4, personState.scale));
-    person.position.copy(viewRight).multiplyScalar(personState.u);
 
     buildingState.u = reduced ? buildingState.uTarget : approach(buildingState.u, buildingState.uTarget, 5, dt);
     building.position.copy(viewRight).multiplyScalar(buildingState.u);
@@ -1045,6 +1167,8 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
     floorState.opacity = reduced ? floorState.target : approach(floorState.opacity, floorState.target, 3, dt);
     terrain.update(dt, reduced, camera);
     updateEquilibrium();
+    renderer.getSize(outlineSize);
+    for (const material of outlineMaterials) material.resolution.copy(outlineSize);
     renderer.render(scene, camera);
     for (const fn of listeners) fn();
     requestAnimationFrame(tick);
@@ -1089,18 +1213,17 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
   };
   window.addEventListener('pointerup', endDrag);
   window.addEventListener('pointercancel', endDrag);
-  host.addEventListener('wheel', event => {
-    if (!controlsOn || (!event.ctrlKey && !event.metaKey)) return;
-    event.preventDefault();
-    orbit.zoomT = Math.max(0.25, Math.min(6, orbit.zoomT * Math.exp(event.deltaY * 0.004)));
-  }, { passive: false });
   host.addEventListener('dblclick', () => { if (controlsOn) resetView(); });
-  function resetView() { orbit.yawT = 0; orbit.pitchT = 0; orbit.zoomT = 1; orbit.panT.set(0, 0, 0); }
-  // Turning the controls off (intro) glides the camera back to the story's own view.
+  function resetView() {
+    const home = cameraHome();
+    orbit.yawT = home.yaw; orbit.pitchT = home.pitch; orbit.zoomT = home.zoom;
+    orbit.panT.set(0, 0, 0);
+  }
+  // Input suspension keeps the current pose for a later return to 3D.
   function setControls(on) {
     if (on === controlsOn) return;
     controlsOn = on;
-    if (!on) { resetView(); drag.id = null; host.classList.remove('orbiting'); }
+    if (!on) { drag.id = null; host.classList.remove('orbiting'); }
   }
 
   new ResizeObserver(resize).observe(host);
@@ -1109,7 +1232,28 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
 
   return {
     setScene,
+    setAccumulation(next) {
+      const current = spec.piles.find(p => p.id === next.id);
+      if (!current) return;
+      Object.assign(current, next);
+      pile(current.id, current.kind).setTarget(current, false);
+    },
+    get cameraBasis() {
+      const m = camera.matrixWorld.elements;
+      return { right: m.slice(0, 3), up: m.slice(4, 7), direction: m.slice(8, 11) };
+    },
     setZoom: value => { zoom.target = value; },
+    setLift: metres => { lift.target = Math.max(0, metres); },
+    get lifting() { return Math.abs(lift.value - lift.target) > 1e-3 * (1 + Math.abs(lift.target)); },
+    // The ride that brings the top of these piles to `margin` px below the top of the screen.
+    liftFor(ids, margin = 100) {
+      let top = Infinity;
+      for (const id of ids) { const sc = pileScreen(id); if (sc) top = Math.min(top, sc.top); }
+      if (!Number.isFinite(top) || top >= margin) return lift.target;
+      const perPx = (camera.top - camera.bottom) / camera.zoom / size.height;
+      const upY = Math.max(0.2, new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1).y);
+      return lift.value + (margin - top) * perPx / upY;
+    },
     setSplit: (ids, value) => { for (const id of ids) piles.get(id)?.setSplit(value); },
     pick,
     setHighlight,
