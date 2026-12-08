@@ -1,6 +1,6 @@
 # Glaciers, Cube by Cube
 
-**Team:** Olena Perepelychna
+**Team:** Olena Perepelychna, Khulan Erdenepurev
 
 ## About
 
