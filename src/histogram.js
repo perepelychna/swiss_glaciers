@@ -1,5 +1,5 @@
 // D3 bar scrubber for the 40-year window: annual balance (mm w.e.) per hydrological year.
-// White bars up = net gain, cyan bars down = net loss, hatched bars = no observation.
+// White bars up = net gain, blue bars down = net loss, hatched bars = no observation.
 // Click a bar to select its year; drag across bars to select a span of years (onBrush([from, to])).
 // A plain click clears the span; so does setSpan(null) from outside (Esc, a click elsewhere).
 import { axisBottom, line, max, scaleBand, scaleLinear, select } from 'd3';

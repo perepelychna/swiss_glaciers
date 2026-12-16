@@ -22,12 +22,12 @@ const gap = 1.045; // slot spacing relative to cube edge
 const hex = value => new THREE.Vector3(((value >> 16) & 255) / 255, ((value >> 8) & 255) / 255, (value & 255) / 255);
 
 export const palettes = {
-  // Water people use: a fourth blue (indigo), so it never reads as the deep-blue glacier ice,
-  // the white winter snow or the cyan meltwater.
-  urban: { top: 0x8f96f8, left: 0x7883f4, right: 0x4d53c4, edge: 0xc7d2fe, opacity: 1, edgeWidth: 0.07 },
-  body: { top: 0x3b73bc, left: 0x2b5f9f, right: 0x174683, edge: 0x93c5fd, opacity: 1, edgeWidth: 0.07 },
+  // Water people use: a fourth blue (bright sky blue), so it never reads as the light-blue glacier ice,
+  // the white winter snow or the dark-blue meltwater. Ice is light blue, water is dark blue.
+  urban: { top: 0x3fb2fd, left: 0x029cfc, right: 0x0275c2, edge: 0xb3defe, opacity: 1, edgeWidth: 0.07 },
+  body: { top: 0xc6ebfc, left: 0xaedff8, right: 0x7fbfe0, edge: 0xe6f6ff, opacity: 1, edgeWidth: 0.07 },
   ice: { top: 0xf0f7fb, left: 0xd7e6ef, right: 0xb6c8d2, edge: 0xffffff, opacity: 1, edgeWidth: 0.07 },
-  melt: { top: 0x6eddf2, left: 0x35b8d6, right: 0x197796, edge: 0xbae6fd, opacity: 0.8, edgeWidth: 0.08 },
+  melt: { top: 0x4a90ef, left: 0x1a73e8, right: 0x1258b8, edge: 0xa8c8f8, opacity: 0.9, edgeWidth: 0.08 },
   building: { top: 0x174683, left: 0x172554, right: 0x0f1d45, edge: 0x60a5fa, opacity: 0.55, edgeWidth: 0.02, windows: 1 },
 };
 
@@ -117,10 +117,10 @@ const sharedGeometry = cubeGeometry();
 // Meltwater at the 0 m³ plane as an uneven puddle: the outline is a circle bent by a few slow,
 // low-frequency waves with their own phases per glacier, so it never reads as a perfect ring.
 // `ring` draws a soft band at the outline; otherwise a glow that fades from the centre outward.
-// The glow takes the colour of what touches the plane: cyan meltwater by default, indigo for water people use.
+// The glow takes the colour of what touches the plane: blue meltwater by default, bright sky blue for water people use.
 const glowColours = {
-  default: [new THREE.Color(0.49, 0.827, 0.988), new THREE.Color(0.22, 0.741, 0.973)],
-  urban: [new THREE.Color(0x9aa0fa), new THREE.Color(0x7883f4)],
+  default: [new THREE.Color(0x7fb2f5), new THREE.Color(0x3b7be0)],
+  urban: [new THREE.Color(0x5ec0fd), new THREE.Color(0x029cfc)],
 };
 function puddleMaterial({ ring = false, kind = 'default' } = {}) {
   const [inner, outer] = glowColours[kind] ?? glowColours.default;
@@ -262,7 +262,7 @@ class Pile {
     this.fill = 1;
     // A clear frame, wider and brighter than the floor grid lines, so the cube's full size reads at once.
     const outlineMaterial = new LineMaterial({
-      color: kind === 'urban' ? 0xdfe3ff : palettes[kind]?.edge ?? 0x93c5fd,
+      color: kind === 'urban' ? 0xd6eeff : palettes[kind]?.edge ?? 0x93c5fd,
       linewidth: 1.6, transparent: true, opacity: 0, depthWrite: false,
     });
     outlineMaterials.add(outlineMaterial);
@@ -441,7 +441,9 @@ class Pile {
     // Soft luminous glow where the pile meets the 0 m³ plane.
     this.glow.visible = contact;
     if (contact) {
-      this.glow.scale.set(radius * 1.5, 1, radius * 1.5);
+      // Mountain view: the floor light spreads wider around the pile, as it does around the towers.
+      const spread = 1.5 + 1.6 * (1 - Math.min(1, this.align ?? 0));
+      this.glow.scale.set(radius * spread, 1, radius * spread);
       this.glow.position.set(base.x, 0.001 * this.edge, base.z);
       const g = this.glow.material.uniforms;
       g.uTime.value = reduced ? 0 : time;

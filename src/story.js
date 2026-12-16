@@ -29,10 +29,11 @@ const state = {
   scale: 0, // screen 01 milestone: 0 resident · 1 City of Zürich · 2 Switzerland (per 365-day year)
   fillStart: 0, // screen 01: when the current scale's water started rising (ms, performance.now)
   fillKey: null, // the scale the fill last started for (null off screen 01)
+  towerSide: 5, // Tower view footprint: 5 × 5, 8 × 8 or 10 × 10 cubes per layer
   flat: false, // 2D side view: camera level with the 0 m³ plane, no orbit, every pile as its tower
   brush: { ch5: null, ch6: null }, // timeline span selections: [from, to] hydrological years
-  showIce: false, // screens 02–03: the deep-blue total ice mass, off until the visitor turns it on
-  view: 'mountain', // 'mountain' (sculpted piles) or 'tower' (every pile as its 8 × 8 counting tower)
+  showIce: false, // screens 02–03: the light-blue total ice mass, off until the visitor turns it on
+  view: 'mountain', // 'mountain' (sculpted piles) or 'tower' (every pile as a counting tower, 5 × 5, 8 × 8 or 10 × 10)
   intro: -1, // index of the intro panel in view, or −1 once the data chapters start
   reference: 2,
   focus: null,
@@ -139,6 +140,16 @@ function buildControls() {
       showTooltip(null);
       render();
     }));
+    const base = document.createElement('label');
+    base.className = 'stock-control glass base-control';
+    base.innerHTML = '<span>Tower base</span><select data-tower-side aria-label="Tower base, cubes per layer">'
+      + [5, 8, 10].map(n => `<option value="${n}">${n} × ${n}</option>`).join('') + '</select>';
+    base.querySelector('select').addEventListener('change', event => {
+      state.towerSide = Number(event.target.value);
+      showTooltip(null);
+      render();
+    });
+    controls.append(base);
     controls.append(createSegmented(`projection-${id}`, 'View', () => [
       { value: '3d', label: index === 2 ? '3D Perspective' : '3D View', selected: !state.flat },
       { value: '2d', label: index === 2 ? '2D Side View' : '2D Bars', selected: state.flat },
@@ -219,8 +230,9 @@ function buildControls() {
       // The legend lights the row of the part under the pointer, as with the 3D piles.
       const part = { winter: 'winter', melt: 'summer', body: 'body' }[kind];
       if (bar.data) setLegendSubject(part ? { ...bar.data, part } : bar.data);
+      if (bar.data && infoPanelShown()) showCallout(part ? { ...bar.data, part } : bar.data, event.clientX, event.clientY); else hideCallout();
     },
-    onLeave: () => { hideHoverCard(); setLegendSubject(null); },
+    onLeave: () => { hideHoverCard(); hideCallout(); setLegendSubject(null); },
   });
   for (const key of ['ch6']) {
     const node = document.createElement('div');
@@ -370,18 +382,18 @@ function pileWidth(spec) {
   return b ? { width: b.r - b.l, centre: (b.r + b.l) / 2 } : { width: 0, centre: 0 };
 }
 
-// One glacier as three stacked parts: deep-blue ice body on y = 0, white winter on top, cyan melt below.
-// Tower view: snow, ice and melt share the fixed 8 × 8 footprint, however tall that makes it.
+// One glacier as three stacked parts: light-blue ice body on y = 0, white winter on top, dark-blue melt below.
+// Tower view: snow, ice and melt share one footprint (5 × 5, 8 × 8 or 10 × 10, chosen in the toolbar).
 // Every glacier uses the same footprint (Aletsch too), so tower heights compare volumes directly.
 const towerGrid = (side, start = 0) => ({ side, start, ox: towerOffset(side), oz: towerOffset(side) });
 // Tower view, or the 2D side view (equal footprints, so heights compare directly).
 const towers = () => state.view === 'tower';
-const towerSideFor = () => TOWER_SIDE;
+const towerSideFor = () => state.towerSide ?? TOWER_SIDE;
 function pileCells(cubes) {
   return { count: cubes ? cubes.count + Number(cubes.fraction > 0) : 0, fill: cubes?.fraction || 1 };
 }
 
-function glacierPiles(prefix, s, body, edge, extra, dataFor, side = TOWER_SIDE) {
+function glacierPiles(prefix, s, body, edge, extra, dataFor, side = towerSideFor()) {
   const stock = pileCells(state.showIce ? body?.cubes : null);
   const winter = pileCells(s?.winter.cubes);
   const summer = pileCells(s?.summer.cubes);
@@ -457,7 +469,7 @@ function sceneFor(chapter, m) {
       fillMode: true,
       // No hover group: hovering the resident's cube shows its card but never re-frames the view
       // (re-framing moved the cube away from the pointer, so it jumped back and forth).
-      grid: towerGrid(TOWER_SIDE), frameTower: towers(), aligned: towers(),
+      grid: towerGrid(towerSideFor()), frameTower: towers(), aligned: towers(),
     };
     // autoWaterline: the 0 m³ plane goes where the pile above and its footprint below fit equally,
     // so the cubes sit in the middle of the free space and fill it.
@@ -470,7 +482,7 @@ function sceneFor(chapter, m) {
     id: referenceId, kind: 'urban', shape: chapter === 4 ? 'mound' : 'massif',
     ...pileCells(!selected ? m.reference.cubes : null), edge, dir: 1, column: 0,
     interactive: true, data: { kind: 'stage', scale: m.reference.scale },
-    grid: towerGrid(TOWER_SIDE), aligned: towers(), frameTower: true,
+    grid: towerGrid(towerSideFor()), aligned: towers(), frameTower: true,
   };
   const piles = [reference];
   m.m6.forEach((entry, index) => {
@@ -709,9 +721,9 @@ function legendRows(rows) {
 }
 function glacierLegend(glacier, year, s, body) {
   const rows = [];
-  if (body) rows.push({ sw: 'body', label: 'Deep blue · estimated ice stock', value: `${km3(body.volume)} · ${cubeQuantity(body.cubes)}` });
+  if (body) rows.push({ sw: 'body', label: 'Light blue · estimated ice stock', value: `${km3(body.volume)} · ${cubeQuantity(body.cubes)}` });
   rows.push({ sw: 'winter', label: 'White · winter balance (Bw)', value: `${exactVolume(s.winter.volume, { sign: true })} · ${cubeQuantity(s.winter.cubes)}` });
-  rows.push({ sw: 'melt', label: 'Cyan · summer balance (Bs)', value: `${exactVolume(s.summer.volume, { sign: true })} · ${cubeQuantity(s.summer.cubes)}` });
+  rows.push({ sw: 'melt', label: 'Dark blue · summer balance (Bs)', value: `${exactVolume(s.summer.volume, { sign: true })} · ${cubeQuantity(s.summer.cubes)}` });
   return `<p class="t1" id="tooltip-title">${esc(glacier.short)} <span class="t-note">${hydrologicalYear(year)} · net ${exactVolume(s.annual.volume, { sign: true })}</span></p>${legendRows(rows)}
     <p class="t3">1 cube = ${litres(macroUnit)} · GLAMOS ${bwBs(s)}${body ? ` · ice ≈ ${litres(body.volume)} (volume–area estimate)` : ''}</p>`;
 }
@@ -915,7 +927,7 @@ function positionLabels() {
 }
 
 // ── Layer annotations: on hover, each part of a glacier tower gets a label beside it, tied to its
-// layers by a leader line (white winter snow on top, deep-blue ice mass, cyan meltwater below).
+// layers by a leader line (white winter snow on top, light-blue ice mass, dark-blue meltwater below).
 let layerNotes = null; // { rows: [{ id, sw, label, value }] }
 
 function layerNotesFor(pile) {
@@ -1149,6 +1161,7 @@ function showTooltip(pile, x, y) {
     alignedGroup = null;
     hoverAnchor = null;
     setLayerNotes(null);
+    hideCallout();
     hovered = null;
     state.pinned = null;
     setLegendSubject(null);
@@ -1179,6 +1192,59 @@ function showTooltip(pile, x, y) {
 // Chapters 02–03 on wide screens: the info panel carries a hovered pile's numbers, so no floating card.
 function infoPanelShown() {
   return (state.chapter === 4 || state.chapter === 5) && Boolean(legendBox());
+}
+
+// ── Part callout: beside the hovered cubes, a small label tied to them by a leader line, with only
+// the hovered part (stock, winter, summer or water use) and its number of cubes. ──
+function cubeText(q, sign = 0) {
+  if (!q) return 'Unavailable';
+  const v = q.count + q.fraction;
+  const mark = sign < 0 ? '−' : sign > 0 ? '+' : '';
+  return `${v > 0 && v < 0.1 ? `${mark}<0.1` : mark + swiss(v, 1)} cubes`;
+}
+function calloutContent(d) {
+  if (!d) return null;
+  const m = models();
+  const z = zurich();
+  if (d.kind === 'info' || d.kind === 'swiss6' || d.kind === 'stage') {
+    const scale = d.kind === 'info' ? state.scale : d.kind === 'swiss6' ? 2 : d.scale;
+    const a = annualScale(z, scale);
+    return { sw: 'water', label: scale === 2 ? 'Public production' : 'Municipal use', value: cubeText(quantify(a.volume, macroUnit)),
+      name: ['One Zürich resident', 'City of Zürich', 'Switzerland'][scale] };
+  }
+  const entry = d.kind === 'arena' ? m.m6[d.index] : null;
+  if (!entry) return null;
+  const name = entry.glacier.short ?? entry.glacier.name;
+  if (d.part === 'body') return entry.body ? { sw: 'body', label: 'Estimated stock', value: cubeText(entry.body.cubes), name } : null;
+  if (d.part === 'winter') return { sw: 'winter', label: 'Winter balance', value: cubeText(entry.volume?.winter.cubes, 1), name };
+  if (d.part === 'summer') return { sw: 'melt', label: 'Summer balance', value: cubeText(entry.volume?.summer.cubes, -1), name };
+  return null;
+}
+function showCallout(d, x, y) {
+  const c = calloutContent(d);
+  const node = $('#part-callout');
+  if (!c || x == null) { hideCallout(); return; }
+  const box = node.querySelector('.pc-box');
+  const html = `<p class="pc-name">${esc(c.name)} · ${esc(hydrologicalYear(models().year))}</p>
+    <p class="pc-row"><i class="sw ${c.sw}"></i><span>${esc(c.label)}</span><b>${esc(c.value)}</b></p>`;
+  if (box.innerHTML !== html) box.innerHTML = html;
+  node.hidden = false;
+  const w = box.offsetWidth, h = box.offsetHeight, pad = 12, dx = 56, dy = 56;
+  // Up and to the right of the cubes; flipped left or down near the edges of the screen.
+  const right = x + dx + w <= window.innerWidth - pad;
+  const up = y - dy - h >= 80;
+  const left = right ? x + dx : x - dx - w;
+  const top = up ? y - dy - h : y + dy;
+  box.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
+  const ex = right ? left : left + w, ey = up ? top + h : top;
+  const line = node.querySelector('line');
+  line.setAttribute('x1', x); line.setAttribute('y1', y); line.setAttribute('x2', ex); line.setAttribute('y2', ey);
+  const dot = node.querySelector('circle');
+  dot.setAttribute('cx', x); dot.setAttribute('cy', y);
+}
+function hideCallout() {
+  const node = $('#part-callout');
+  if (node) node.hidden = true;
 }
 
 // ── Hover card: the amounts of the hovered pile, next to the pointer (styled like the legend) ──
@@ -1351,7 +1417,10 @@ function render({ instant = false } = {}) {
     if (chapter === 4) steppers.reference.root.hidden = !visible.reference;
     steppers[`view-${id}`].root.hidden = !visible.formation;
     $(`#${id}-controls [data-camera-control]`).hidden = !visible.camera || (chapter === 0 && state.scale === 0);
-    const stock = $(`#${id}-controls .stock-control`);
+    const base = $(`#${id}-controls .base-control`);
+    base.hidden = !visible.formation || !towers() || state.flat;
+    base.querySelector('select').value = String(state.towerSide);
+    const stock = $(`#${id}-controls .stock-control:not(.base-control)`);
     if (stock) stock.hidden = !visible.stock;
   }
   document.querySelectorAll('.chapter').forEach(section => {
@@ -1717,11 +1786,15 @@ function setupInput() {
       clearTimeout(leaveTimer); leaveTimer = 0;
       if (spec.id !== hovered) showTooltip(spec, event.clientX, event.clientY);
       else moveHoverCard(event.clientX, event.clientY);
-    } else if (hovered) moveHoverCard(event.clientX, event.clientY);
+      if (infoPanelShown()) showCallout(spec.data, event.clientX, event.clientY); else hideCallout();
+    } else {
+      hideCallout();
+      if (hovered) moveHoverCard(event.clientX, event.clientY);
+    }
     if (!spec && hovered && !insideAligned(event.clientX, event.clientY)) leaveSoon();
     host.style.cursor = spec ? 'pointer' : 'grab';
   });
-  host.addEventListener('pointerleave', () => { if (!state.pinned && hovered) leaveSoon(); });
+  host.addEventListener('pointerleave', () => { hideCallout(); if (!state.pinned && hovered) leaveSoon(); });
   $('#cube-legend').addEventListener('mouseleave', () => { if (hovered) leaveSoon(); });
   host.addEventListener('click', event => {
     if (state.flat || !stage || stage.dragging) return;
