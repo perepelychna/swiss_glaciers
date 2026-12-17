@@ -1448,6 +1448,7 @@ function render({ instant = false } = {}) {
   document.body.dataset.position = String(positionOf(state.chapter) + 1);
   if (!$('#tooltip').hidden) placeTip($('#tooltip'));
   placeLegend(); // now that the active chapter is marked
+  updateNavHint();
   if (state.pinned === 'gap' || state.pinned?.startsWith?.('info')) showTooltip(null);
   else if (state.pinned && !stagePiles().some(p => p.id === state.pinned)) showTooltip(null);
   else if (state.pinned) {
@@ -1459,6 +1460,23 @@ function render({ instant = false } = {}) {
       tip.querySelector('.tip-close').addEventListener('click', () => showTooltip(null));
     }
   }
+}
+
+// ── Navigation hint: a quiet reminder under the toolbar that Shift + drag moves the view. Shown for a
+// few seconds on entering a 3D chapter or changing the formation, then it fades. Mouse and trackpad only. ──
+let navHintKey = null;
+let navHintTimer = 0;
+function updateNavHint() {
+  const node = $('#nav-hint');
+  if (!node) return;
+  const on = Boolean(stage) && state.intro < 0 && [0, 4, 5].includes(state.chapter) && !state.flat
+    && !(state.chapter === 0 && state.scale === 0) && matchMedia('(pointer: fine)').matches;
+  const key = on ? `${state.chapter}|${state.view}` : null;
+  if (key === navHintKey) return;
+  navHintKey = key;
+  clearTimeout(navHintTimer);
+  node.classList.toggle('show', on);
+  if (on) navHintTimer = setTimeout(() => node.classList.remove('show'), 7000);
 }
 
 // Visible chapters in story order (the former "City vs. glacier" chapter is hidden).
