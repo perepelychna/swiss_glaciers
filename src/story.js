@@ -232,8 +232,7 @@ function buildControls() {
   document.addEventListener('fullscreenchange', () => {
     for (const button of fullscreenButtons) {
       button.setAttribute('aria-pressed', String(Boolean(document.fullscreenElement)));
-      button.textContent = document.fullscreenElement ? 'Exit Fullscreen' : 'Fullscreen';
-      button.title = button.textContent;
+      button.title = document.fullscreenElement ? 'Exit fullscreen' : 'Fullscreen';
     }
     render({ instant: true });
   });
