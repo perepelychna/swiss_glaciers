@@ -32,6 +32,7 @@ const state = {
   towerSide: 5, // Tower view footprint: 5 × 5, 8 × 8 or 10 × 10 cubes per layer
   flat: false, // 2D side view: camera level with the 0 m³ plane, no orbit, every pile as its tower
   brush: { ch5: null, ch6: null }, // timeline span selections: [from, to] hydrological years
+  showSwiss: true, // Explorer: Switzerland's water pile beside the glaciers; off lets the camera come closer
   showIce: false, // screens 02–03: the light-blue total ice mass, off until the visitor turns it on
   view: 'mountain', // 'mountain' (sculpted piles) or 'tower' (every pile as a counting tower, 5 × 5, 8 × 8 or 10 × 10)
   intro: -1, // index of the intro panel in view, or −1 once the data chapters start
@@ -133,7 +134,13 @@ function buildControls() {
   steppers.reference.step = direction => setReference(Math.max(0, Math.min(2, state.reference + direction)));
   for (const [index, id] of ['ch1', 'ch5', 'ch6'].entries()) {
     const controls = $(`#${id}-controls`);
-    controls.append(createSegmented(`view-${id}`, 'Formation', () => ['mountain', 'tower'].map(value => ({
+    // One capsule for the shape of the cubes: Mountain / Tower, the tower base and the ice stock.
+    const group = document.createElement('div');
+    group.className = 'formation-group';
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-label', 'Formation');
+    controls.append(group);
+    group.append(createSegmented(`view-${id}`, 'Formation', () => ['mountain', 'tower'].map(value => ({
       value, label: value === 'mountain' ? 'Mountain' : 'Tower', selected: state.view === value,
     })), value => {
       state.view = value;
@@ -149,12 +156,7 @@ function buildControls() {
       showTooltip(null);
       render();
     });
-    controls.append(base);
-    controls.append(createSegmented(`projection-${id}`, 'View', () => [
-      { value: '3d', label: index === 2 ? '3D Perspective' : '3D View', selected: !state.flat },
-      { value: '2d', label: index === 2 ? '2D Side View' : '2D Bars', selected: state.flat },
-    ], value => setFlat(value === '2d')));
-    controls.querySelector('[data-value="3d"]').disabled = !stage;
+    group.append(base);
     if (index > 0) {
       const stock = document.createElement('label');
       stock.className = 'stock-control glass';
@@ -163,37 +165,75 @@ function buildControls() {
         state.showIce = event.target.checked;
         render();
       });
-      controls.append(stock);
+      group.append(stock);
     }
+    if (index === 2) {
+      const swiss = document.createElement('label');
+      swiss.className = 'stock-control glass swiss-control';
+      swiss.innerHTML = '<input type="checkbox" data-swiss checked aria-label="Show Switzerland"> Switzerland';
+      swiss.firstElementChild.addEventListener('change', event => {
+        state.showSwiss = event.target.checked;
+        showTooltip(null);
+        render();
+      });
+      controls.insertBefore(swiss, group); // its own pill, first in the bar (where screen 02 has its scale switch)
+    }
+    controls.append(createSegmented(`projection-${id}`, 'View', () => [
+      { value: '3d', label: index === 2 ? '3D Perspective' : '3D View', selected: !state.flat },
+      { value: '2d', label: index === 2 ? '2D Side View' : '2D Bars', selected: state.flat },
+    ], value => setFlat(value === '2d')));
+    controls.querySelector('[data-value="3d"]').disabled = !stage;
     const reset = document.createElement('button');
     reset.type = 'button';
     reset.className = 'view-btn glass';
     reset.dataset.cameraControl = '';
-    reset.textContent = 'Reset Camera';
+    reset.textContent = 'Reset View';
     reset.disabled = !stage;
     reset.addEventListener('click', () => stage?.resetView());
     controls.append(reset);
   }
-  const fullscreen = document.createElement('button');
-  fullscreen.type = 'button';
-  fullscreen.className = 'view-btn glass';
-  fullscreen.textContent = 'Fullscreen';
-  fullscreen.setAttribute('aria-pressed', 'false');
-  fullscreen.disabled = !document.fullscreenEnabled;
-  fullscreen.addEventListener('click', async () => {
-    try {
-      if (document.fullscreenElement) await document.exitFullscreen();
-      else await document.documentElement.requestFullscreen();
-    } catch {
-      fullscreen.title = 'Fullscreen is unavailable in this browser window';
-    }
+  // Fullscreen: in the toolbar of every chapter with a scene (01, 02 and 03).
+  const fullscreenButtons = ['ch1', 'ch5', 'ch6'].map(id => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'view-btn glass fullscreen-btn';
+    button.textContent = 'Fullscreen';
+    button.setAttribute('aria-pressed', 'false');
+    button.disabled = !document.fullscreenEnabled;
+    button.addEventListener('click', async () => {
+      try {
+        if (document.fullscreenElement) await document.exitFullscreen();
+        else await document.documentElement.requestFullscreen();
+      } catch {
+        button.title = 'Fullscreen is unavailable in this browser window';
+      }
+    });
+    $(`#${id}-controls`).append(button);
+    return button;
   });
+  // The formation pill (Mountain / Tower …) stands at the centre of every chapter's bar; what comes
+  // before it lines up to its left and the rest to its right, so switching chapters moves nothing shared.
+  for (const id of ['ch1', 'ch5', 'ch6']) {
+    const controls = $(`#${id}-controls`);
+    const group = controls.querySelector('.formation-group');
+    const before = document.createElement('div');
+    const after = document.createElement('div');
+    before.className = 'controls-side before';
+    after.className = 'controls-side after';
+    const items = [...controls.children];
+    const at = items.indexOf(group);
+    before.append(...items.slice(0, at));
+    after.append(...items.slice(at + 1));
+    controls.prepend(before);
+    controls.append(after);
+  }
   document.addEventListener('fullscreenchange', () => {
-    fullscreen.setAttribute('aria-pressed', String(Boolean(document.fullscreenElement)));
-    fullscreen.textContent = document.fullscreenElement ? 'Exit Fullscreen' : 'Fullscreen';
+    for (const button of fullscreenButtons) {
+      button.setAttribute('aria-pressed', String(Boolean(document.fullscreenElement)));
+      button.textContent = document.fullscreenElement ? 'Exit Fullscreen' : 'Fullscreen';
+    }
     render({ instant: true });
   });
-  $('#ch6-controls').append(fullscreen);
   if ('ResizeObserver' in window) {
     const fit = new ResizeObserver(() => {
       if (!currentScene || state.intro >= 0 || state.chapter === 0) return;
@@ -222,6 +262,20 @@ function buildControls() {
     onLeave: () => showTooltip(null),
   });
   $('#lift').addEventListener('click', () => setLift(!liftUp));
+  // Info panel: fold the cube counts away and back.
+  $('#cube-legend').addEventListener('click', event => {
+    if (!event.target.closest('.ip-toggle')) return;
+    rowsCollapsed = !rowsCollapsed;
+    $('#cube-legend').classList.toggle('rows-collapsed', rowsCollapsed);
+    legendHtml = '';
+    renderLegend();
+    $('#cube-legend .ip-toggle')?.focus({ preventScroll: true });
+  });
+  // Reset View appears only once the visitor has turned, moved or zoomed the scene, and goes again after a reset.
+  setInterval(() => {
+    const moved = Boolean(stage?.orbited);
+    if (moved !== document.documentElement.classList.contains('camera-moved')) document.documentElement.classList.toggle('camera-moved', moved);
+  }, 200);
   bars2d = createBars($('#bars'), {
     onPick: bar => { if (bar.data?.kind === 'arena') changeFocus(storyGlaciers[bar.data.index].id); },
     onHover: (bar, event, kind) => {
@@ -366,12 +420,40 @@ function legendBox() {
     ? window.innerHeight - (parseFloat(getComputedStyle(dock).bottom) || 0) - dock.offsetHeight - 12
     : window.innerHeight - LEGEND_BOTTOM;
   const height = $('#cube-legend').offsetHeight || 110;
+  // Screen 01: the cube legend stands left, under the headline, where the eye already is.
+  if (state.chapter === 0 && !infoMode() && !state.flat) {
+    const hud = $('#ch1 .hud-head');
+    const pad = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--pad')) || LEGEND_LEFT;
+    const top = hud ? hud.getBoundingClientRect().bottom + 40 : 300;
+    return { left: pad, width: LEGEND_WIDTH, right: pad + LEGEND_WIDTH, bottom: top + height, top, under: true };
+  }
   return { left: right - LEGEND_WIDTH, width: LEGEND_WIDTH, right, bottom, top: bottom - height };
+}
+
+function hudTextRight(hud) {
+  // Right edge of the headline's visible text (text ranges, not the full-width blocks); the top bar is skipped.
+  let right = 0;
+  const walk = document.createTreeWalker(hud, NodeFilter.SHOW_TEXT);
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+    if (!n.textContent.trim() || !n.parentElement?.offsetParent) continue;
+    const range = document.createRange(); range.selectNodeContents(n);
+    for (const r of range.getClientRects()) if (r.width && r.top > 80) right = Math.max(right, r.right);
+  }
+  for (const e of hud.querySelectorAll('button')) { const r = e.getBoundingClientRect(); if (r.width && r.top > 80) right = Math.max(right, r.right); }
+  return right;
 }
 
 function waterArea() {
   if (isNarrow()) return { x0: -0.9, x1: 0.9, y0: -0.55, y1: 0, w: -0.42 };
-  const floor = 1 - 2 * (legendBox().top - 16) / window.innerHeight; // keep the cubes above the legend
+  const box = legendBox();
+  // Legend under the headline (left): the cubes keep right of it. Otherwise they stay above it.
+  if (box.under) {
+    // Up to just under the top bar, a little right of the screen centre. The camera sizes the cubes by this
+    // width (1.2 of the 2-unit screen), so the cubes keep their size and only the centre moves.
+    const x0 = 2 * (box.right + 90) / window.innerWidth - 1;
+    return { x0, x1: Math.min(0.9, x0 + 1.2), y0: -0.86, y1: 1 - 2 * 124 / window.innerHeight, w: -0.4, beside: true };
+  }
+  const floor = 1 - 2 * (box.top - 16) / window.innerHeight; // keep the cubes above the legend
   return { x0: -0.62, x1: 0.66, y0: Math.max(-0.92, floor), y1: 0.46, w: -0.4 };
 }
 
@@ -417,6 +499,9 @@ function tooltipData(kind, m, extra = {}) {
 
 // Intro scenes (no floor grid): an empty stage for the last question, the Great Aletsch Glacier for the two
 // panels in between (its ice body and winter snow, on the shared macro cube).
+// Panel 2: the glacier turned a little (radians about the vertical axis) and placed right of centre,
+// so its tongue runs below the headline and the ice fields stay clear of it.
+const INTRO_X0 = -0.5, INTRO_X1 = 1.0, INTRO_SPIN = -0.45;
 function introScene(m) {
   // Aletsch sits in the middle of the screen; the statements read over it.
   const safe = isNarrow() ? { x0: -0.9, x1: 0.9, y0: -0.6, y1: 0.0, w: -0.4 } : { x0: -0.72, x1: 0.72, y0: -0.6, y1: 0.55, w: -0.3 };
@@ -428,10 +513,10 @@ function introScene(m) {
     // The radar-surveyed Aletsch: ice surface and bedrock; on panel 2 its water rises in cubes.
     const k = state.intro;
     const edge = edgeOf(macroUnit);
-    const terrain = k === 0 ? { show: 0.45, frame: 1 } : k === 1 ? { show: 1, frame: 0.2 } : k === 2 ? { show: 1, cut: 0.35, water: 1, frame: 0.85 } : { show: 0, water: 0, frame: 0 };
+    const terrain = k === 0 ? { show: 0.45, frame: 1 } : k === 1 ? { show: 1, frame: 0.2 } : k === 2 ? { show: 1, cut: 0.35, water: 1, frame: 0.85, spin: INTRO_SPIN } : { show: 0, water: 0, frame: 0 };
     const tilt = k === 1 ? -0.48 : k === 2 ? 0.12 : 0;
     // Panel 2 (the stored water): the glacier stands large in the middle of the screen.
-    const wide = k === 2 && !isNarrow() ? { safe: { x0: -0.8, x1: 0.8, y0: -0.72, y1: 1.58, w: -0.02 }, waterline: -0.02 } : {};
+    const wide = k === 2 && !isNarrow() ? { safe: { x0: INTRO_X0, x1: INTRO_X1, y0: -0.72, y1: 1.58, w: -0.02 }, waterline: -0.02 } : {};
     return { ...base, ...wide, piles: [], terrain, tilt, minHalfHeight: k === 3 ? edge * 14 : 0 };
   }
   const show = state.intro === 1 || state.intro === 2;
@@ -452,7 +537,7 @@ function sceneFor(chapter, m) {
   if (state.intro >= 0) return introScene(m);
   let safe = chapter === 0 ? waterArea() : comparisonArea();
   // Screen 01: the cubes stay below the HUD text, whatever its height on this screen size.
-  if (chapter === 0) {
+  if (chapter === 0 && !safe.beside) {
     const head = $('#ch1 .hud-head')?.getBoundingClientRect();
     const below = head?.height ? 1 - 2 * (head.bottom + 24 + (isNarrow() ? $('#cube-legend').offsetHeight : 0)) / window.innerHeight : 0.3;
     safe = { ...safe, y1: Math.min(safe.y1, Math.max(safe.y0 + 0.16, below)), w: Math.min(safe.w, below - 0.08) };
@@ -484,17 +569,19 @@ function sceneFor(chapter, m) {
     interactive: true, data: { kind: 'stage', scale: m.reference.scale },
     grid: towerGrid(towerSideFor()), aligned: towers(), frameTower: true,
   };
-  const piles = [reference];
+  // Explorer: 'Show Switzerland' off leaves only the glaciers, so the camera frames them closer.
+  const withRef = !(chapter === 5 && !state.showSwiss);
+  const piles = withRef ? [reference] : [];
   m.m6.forEach((entry, index) => {
     if (selected && entry !== selected) return;
-    const column = index + 1;
+    const column = index + (withRef ? 1 : 0);
     const placement = selected ? { u: 0 } : { column };
     const data = part => tooltipData('arena', m, { index, part });
     piles.push(...glacierPiles(`a${index}`, entry.volume, entry.body, edge, placement, data, towerSideFor(entry.glacier)));
   });
-  liftInfo = selected ? null : towerOverflow(piles, reference);
+  liftInfo = selected ? null : towerOverflow(piles, withRef ? reference : null);
   return { ...base, piles, ...GLACIER_VIEW,
-    columns: selected ? null : { count: 6, minSpacing: edge * 4, leadGap: 1.2 },
+    columns: selected ? null : { count: withRef ? 6 : 5, minSpacing: edge * 4, leadGap: withRef ? 1.2 : 0 },
     autoWaterline: true, minHalfHeight: edge * 3 };
 }
 
@@ -514,8 +601,8 @@ function towerOverflow(piles, reference) {
   // A tower's height: every cube above the 0 m³ plane (stock, then any gain stacked on it).
   const height = list => Math.max(0, ...list.filter(p => p.dir > 0).map(p => (p.offset ?? 0) + p.count));
   const totals = [...columns.values()].map(height);
-  const cap = outlierCap([reference.count, ...totals]);
-  if (cap == null || reference.count > cap) return null;
+  const cap = outlierCap(reference ? [reference.count, ...totals] : totals);
+  if (cap == null || (reference && reference.count > cap)) return null;
   let info = null;
   for (const list of columns.values()) {
     const total = height(list);
@@ -611,7 +698,19 @@ function comparisonArea() {
   // The info panel stands bottom right: all piles stay left of it; one selected glacier keeps the centre.
   // Wide screens: the info panel stands bottom left, so the piles start right of it.
   const right = isNarrow() ? width - 20 : width - 104;
-  const left = !isNarrow() && legendBox() ? legendBox().right + 24 : 40;
+  // Screen 02 in 3D: the scene uses the whole width below the headline; the info panel
+  // (semi-transparent) may overlap its edge. The Explorer and the 2D bars keep clear of the panel.
+  const roomy = !state.flat && !isNarrow();
+  // The glacier list stands in the left column (vertical on wide screens), so the scene starts under the text above it.
+  const pills = $('#ch5-pills');
+  if (!isNarrow() && pills?.parentElement === hud && getComputedStyle(pills).flexDirection === 'column') {
+    top = Math.min(top, pills.getBoundingClientRect().top + 8);
+  }
+  // Tower view: the tall towers stand right of the headline, so the scene may reach up beside it.
+  if (roomy && towers()) top = Math.max(136, hud.offsetTop + 48);
+  // …and keeps clear of the headline text on the left.
+  const textRight = () => hudTextRight(hud);
+  const left = roomy && towers() ? textRight() + 32 : roomy && legendBox() ? legendBox().right - 40 : !isNarrow() && legendBox() ? legendBox().right + 24 : 40;
   const panel = $('#glacier-focus');
   if (!panel.hidden) {
     panel.style.setProperty('--focus-top', `${topOfScene}px`);
@@ -674,8 +773,9 @@ function renderHud(m, { fillOnly = false } = {}) {
   const referenceId = explorer ? 'z6' : 'c1';
   const reference = `<div class="arena-col"><div class="arena-top" data-track="${referenceId}">
     <button type="button" class="arena-name" data-inspect="${referenceId}">${scaleNames[m.reference.scale]}</button></div></div>`;
-  $('#ch6-arena').innerHTML = state.focus ? '' : reference + m.m6.map(({ glacier, record }, index) => `
-    <div class="arena-col"><div class="arena-top" data-track="a${index}" data-column="${index + 1}">
+  const withRef = !(explorer && !state.showSwiss);
+  $('#ch6-arena').innerHTML = state.focus ? '' : (withRef ? reference : '') + m.m6.map(({ glacier, record }, index) => `
+    <div class="arena-col"><div class="arena-top" data-track="a${index}" data-column="${index + (withRef ? 1 : 0)}">
       <button type="button" class="arena-name" tabindex="-1" data-focus-glacier="${glacier.id}">${esc(glacier.short)}</button>
       ${record ? '' : `<span class="arena-gap-tag">No data</span>`}
     </div></div>`).join('');
@@ -734,13 +834,14 @@ function urbanLegend(a, source) {
   const q = a.cubes;
   const cubes = cubeQuantity(q);
   return `<p class="t1" id="tooltip-title">${exactVolume(a.volume)} <span class="t-note">${who} · 1 yr</span></p>${
-    legendRows([{ sw: 'water', label: a.scale === 2 ? 'Indigo · public production' : 'Indigo · municipal use', value: cubes }])}
+    legendRows([{ sw: 'water', label: a.scale === 2 ? 'Bright blue · water production' : 'Bright blue · municipal use', value: cubes }])}
     <p class="t3">${src} · ${a.scale === 2 ? switzerland.year : '365 days'} · 1 cube = ${litres(macroUnit)} ≈ ${swiss(macroResidentYears(z), 0)} resident-years</p>`;
 }
 
 // ───────────────────────────── cube legend (right column, wide screens) ─────────────────────────────
 // At rest: what one cube and each colour stand for on this screen. While a glacier, Switzerland or
 // the resident's water is hovered: the same legend with that subject's numbers.
+let rowsCollapsed = true; // info panel: cube counts folded away by the visitor
 let legendSubject = null; // the hovered pile's data ({ kind, part, … })
 let legendHtml = '';
 
@@ -779,7 +880,7 @@ function infoPanel(m) {
     ];
     net = v?.annual.volume;
   } else {
-    const labels = { winter: 'Winter balance', melt: 'Summer balance', body: 'Estimated stock', water: m.reference.scale === 2 ? 'Public production' : 'Municipal use' };
+    const labels = { winter: 'Winter balance', melt: 'Summer balance', body: 'Estimated stock', water: m.reference.scale === 2 ? 'Water production' : 'Municipal use' };
     title = reference ? scaleNames[m.reference.scale] : 'Five glaciers';
     place = reference ? (m.reference.scale === 2 ? 'Public drinking-water production · 2024' : 'Municipal water use · one year') : 'Valais and Bernese Alps';
     rows = cubeCounts(barsFor(m), false).map(r => {
@@ -800,20 +901,25 @@ function infoPanel(m) {
       <svg class="cl-cube" viewBox="0 0 100 100" aria-hidden="true"></svg>
       <div><strong>Number of cubes · ${year}</strong><p class="cl-num">1 cube = 1 billion litres</p></div>
     </div>
+    <div class="ip-rows" id="ip-rows"${rowsCollapsed ? ' hidden' : ''}>
     <ul class="cl-rows">${rows.join('')}
       <li class="ip-net"><i></i><span>${entry ? 'Annual net' : 'Combined net'}</span><b>${net == null ? 'Unavailable' : esc(millions(net))}</b></li>
     </ul>
-    ${net == null ? '' : `<p class="ip-exact">${esc(exactVolume(net, { sign: true }))}</p>`}`;
+    ${net == null ? '' : `<p class="ip-exact">${esc(exactVolume(net, { sign: true }))}</p>`}
+    </div>
+    <button type="button" class="ip-toggle" aria-expanded="${!rowsCollapsed}" aria-controls="ip-rows">${rowsCollapsed ? 'Show cube counts' : 'Hide cube counts'}<span aria-hidden="true"></span></button>`;
 }
 
 function legendContent(m) {
   if (infoMode() && legendBox()) return infoPanel(m);
   const separateWater = state.chapter === 0 && state.flat;
-  const labels = { winter: 'Winter balance', melt: 'Summer balance', body: 'Estimated stock', water: m.reference?.scale === 2 ? 'Public production' : 'Municipal use' };
+  const labels = { winter: 'Winter balance', melt: 'Summer balance', body: 'Estimated stock', water: m.reference?.scale === 2 ? 'Water production' : 'Municipal use' };
   const bars = state.chapter === 0 && !state.flat
     ? [{ name: '', parts: [{ kind: 'water', cubes: m.m1.cubes.count + m.m1.cubes.fraction }] }]
     : barsFor(m);
-  if (state.chapter === 0 && !state.flat && state.scale === 2) labels.water = 'Public production';
+  // Screen 01 (3D): the label follows the scale shown. Zürich and one resident use the city's municipal
+  // water use; only Switzerland is the FSO drinking-water production.
+  if (state.chapter === 0 && !state.flat) labels.water = state.scale === 2 ? 'Water production' : state.scale === 1 ? 'Municipal use' : 'Municipal use · 1 resident';
   const rows = cubeCounts(bars, separateWater);
   const tone = { winter: 'winter', summer: 'melt', body: 'body' }[legendSubject?.part]
     ?? (state.chapter === 0 ? 'water' : 'melt');
@@ -852,6 +958,7 @@ function renderLegend(m = null) {
   host.classList.toggle('info-panel', (state.chapter === 4 || state.chapter === 5) && Boolean(legendBox()));
   document.body.classList.toggle('info-docked', state.chapter === 5 && !embedded);
   host.classList.toggle('on', state.intro < 0);
+  host.classList.toggle('rows-collapsed', rowsCollapsed);
   document.body.classList.toggle('has-legend', Boolean(legendBox()) && state.intro < 0);
   if (state.intro >= 0 || !zurich()) return;
   const html = legendContent(m ?? models());
@@ -874,7 +981,9 @@ function placeLegend() {
   const hud = $('.chapter.active .hud-head');
   if (box) {
     document.documentElement.style.setProperty('--legend-clear', infoMode() ? '104px' : `${window.innerWidth - box.right}px`);
-    host.style.cssText = `left:${box.left}px;width:${box.width}px;top:auto;bottom:${Math.round(window.innerHeight - box.bottom)}px;max-height:calc(100dvh - 140px)`;
+    host.style.cssText = box.under
+      ? `left:${box.left}px;width:${box.width}px;top:${Math.round(box.top)}px;bottom:auto;max-height:calc(100dvh - ${Math.round(box.top) + 24}px)`
+      : `left:${box.left}px;width:${box.width}px;top:auto;bottom:${Math.round(window.innerHeight - box.bottom)}px;max-height:calc(100dvh - 140px)`;
     // Bottom left, the info panel must stay under the headline: the map shrinks to the room left.
     const map = infoMode() && hud ? host.querySelector('.ip-map svg') : null;
     if (map) {
@@ -886,7 +995,7 @@ function placeLegend() {
       const mapHeight = Math.max(0, Math.min(118, room - rest));
       map.style.maxHeight = `${mapHeight}px`;
       map.parentElement.hidden = mapHeight < 44;
-      host.style.minHeight = `${Math.min(360, Math.max(0, room))}px`;
+      host.style.minHeight = rowsCollapsed ? '0px' : `${Math.min(360, Math.max(0, room))}px`;
     }
   } else {
     host.style.cssText = `left:16px;right:16px;top:${hud ? hud.offsetTop + hud.offsetHeight + 8 : 0}px`;
@@ -1209,8 +1318,10 @@ function calloutContent(d) {
   if (d.kind === 'info' || d.kind === 'swiss6' || d.kind === 'stage') {
     const scale = d.kind === 'info' ? state.scale : d.kind === 'swiss6' ? 2 : d.scale;
     const a = annualScale(z, scale);
-    return { sw: 'water', label: scale === 2 ? 'Public production' : 'Municipal use', value: cubeText(quantify(a.volume, macroUnit)),
-      name: ['One Zürich resident', 'City of Zürich', 'Switzerland'][scale] };
+    // The water reference carries its own source and year (Swiss production: 2024), not the glaciers' 2024/25.
+    return { sw: 'water', label: scale === 2 ? 'Water production' : 'Municipal use', value: cubeText(quantify(a.volume, macroUnit)),
+      name: ['One Zürich resident', 'City of Zürich', 'Switzerland'][scale], period: scale === 2 ? '2024' : 'per year',
+      note: `${['Zürich resident allocation', 'Zürich municipal use estimate', 'Swiss public drinking-water production'][scale]} · ${litres(a.volume)}` };
   }
   const entry = d.kind === 'arena' ? m.m6[d.index] : null;
   if (!entry) return null;
@@ -1225,8 +1336,9 @@ function showCallout(d, x, y) {
   const node = $('#part-callout');
   if (!c || x == null) { hideCallout(); return; }
   const box = node.querySelector('.pc-box');
-  const html = `<p class="pc-name">${esc(c.name)} · ${esc(hydrologicalYear(models().year))}</p>
-    <p class="pc-row"><i class="sw ${c.sw}"></i><span>${esc(c.label)}</span><b>${esc(c.value)}</b></p>`;
+  const html = `<p class="pc-name">${esc(c.name)} · ${esc(c.period ?? hydrologicalYear(models().year))}</p>
+    <p class="pc-row"><i class="sw ${c.sw}"></i><span>${esc(c.label)}</span><b>${esc(c.value)}</b></p>
+    ${c.note ? `<p class="pc-note">${esc(c.note)}</p>` : ''}`;
   if (box.innerHTML !== html) box.innerHTML = html;
   node.hidden = false;
   const w = box.offsetWidth, h = box.offsetHeight, pad = 12, dx = 56, dy = 56;
@@ -1261,7 +1373,7 @@ function hoverCardHtml(d) {
     const perDay = a.volume * 1000 / 365;
     const day = a.scale === 0 ? `${z.litresPerResidentDay} litres per day` : `≈ ${perDay >= 1e9 ? `${swiss(perDay / 1e9, 2)} billion` : `${swiss(perDay / 1e6, 0)} million`} litres per day`;
     return card(a.scale === 2 ? `Public drinking-water production · ${switzerland.year}` : 'Municipal water use · 365 days', who, a.volume >= 1e6 ? millions(a.volume, { sign: false }) : cubicMetres(a.volume, 2),
-      [{ sw: 'water', label: a.scale === 2 ? 'Public production' : 'Municipal use', value: `${cubeQuantity(q)}` }, { sw: 'water', label: a.scale === 2 ? 'Annual production' : 'Per day', value: a.scale === 2 ? exactVolume(a.volume) : day }],
+      [{ sw: 'water', label: a.scale === 2 ? 'Water production' : 'Municipal use', value: `${cubeQuantity(q)}` }, { sw: 'water', label: a.scale === 2 ? 'Annual production' : 'Per day', value: a.scale === 2 ? exactVolume(a.volume) : day }],
       `1 cube = ${litres(macroUnit)}`);
   };
   if (d.kind === 'info') {
@@ -1420,8 +1532,15 @@ function render({ instant = false } = {}) {
     const base = $(`#${id}-controls .base-control`);
     base.hidden = !visible.formation || !towers() || state.flat;
     base.querySelector('select').value = String(state.towerSide);
-    const stock = $(`#${id}-controls .stock-control:not(.base-control)`);
+    const stock = $(`#${id}-controls .stock-control:not(.base-control):not(.swiss-control)`);
     if (stock) stock.hidden = !visible.stock;
+    const swiss = $(`#${id}-controls .swiss-control`);
+    if (swiss) {
+      swiss.hidden = state.flat || Boolean(state.focus);
+      swiss.querySelector('input').checked = state.showSwiss;
+    }
+    const group = $(`#${id}-controls .formation-group`);
+    group.hidden = [...group.children].every(child => child.hidden);
   }
   document.querySelectorAll('.chapter').forEach(section => {
     const active = state.intro < 0 && Number(section.dataset.chapter) === state.chapter;
@@ -1564,6 +1683,7 @@ const smooth = (() => {
   }
   return {
     get position() { return active ? target : window.scrollY; },
+    get moving() { return active; },
     cancel() { target = window.scrollY; },
     to(y) {
       target = Math.max(0, Math.min(max(), y));
@@ -1597,7 +1717,8 @@ function fadeHuds() {
   for (const section of sections()) {
     const hud = section.querySelector('.hud');
     if (!hud) continue;
-    if (reduced()) { hud.style.opacity = ''; hud.style.transform = ''; hud.style.visibility = ''; continue; }
+    const bar = hud.querySelector('.hud-head .controls');
+    if (reduced()) { hud.style.opacity = ''; hud.style.transform = ''; hud.style.visibility = ''; if (bar) bar.style.transform = ''; continue; }
     const r = section.getBoundingClientRect();
     const inside = mid >= r.top && mid < r.bottom;
     const edge = inside ? Math.min(mid - r.top, r.bottom - mid) / vh : 0;
@@ -1605,8 +1726,11 @@ function fadeHuds() {
     const e = o * o * (3 - 2 * o);
     const dir = inside && mid - r.top < r.bottom - mid ? 1 : -1; // entering from below, leaving upward
     hud.style.opacity = e.toFixed(3);
-    hud.style.transform = e < 1 ? `translateY(${((1 - e) * 36 * dir).toFixed(1)}px)` : '';
+    const drift = e < 1 ? (1 - e) * 36 * dir : 0;
+    hud.style.transform = drift ? `translateY(${drift.toFixed(1)}px)` : '';
     hud.style.visibility = e > 0.01 ? 'visible' : 'hidden';
+    // The top bar (fixed on wide screens) stays put: it only cross-fades, the text drifts.
+    if (bar) bar.style.transform = drift && getComputedStyle(bar).position === 'fixed' ? `translateY(${(-drift).toFixed(1)}px)` : '';
   }
 }
 
@@ -1716,6 +1840,17 @@ function setupInput() {
   });
 
   const wheelStep = createWheelGate();
+  // Chrome sometimes delivers wheel events as uncancelable (mid-glide, trackpad momentum) and scrolls
+  // natively past the stop. While a chapter's first screen is pinned, such a scroll is undone.
+  let chapterPin = null;
+  window.addEventListener('scroll', () => {
+    if (!chapterPin) return;
+    if (performance.now() > chapterPin.until) { chapterPin = null; return; }
+    if (!smooth.moving && Math.abs(window.scrollY - chapterPin.y) > 2) window.scrollTo({ top: chapterPin.y, behavior: 'instant' });
+  }, { passive: true });
+  window.addEventListener('touchstart', () => { chapterPin = null; }, { passive: true });
+  window.addEventListener('keydown', () => { chapterPin = null; });
+  window.addEventListener('pointerdown', () => { chapterPin = null; }, { capture: true }); // rail, buttons, scrollbar
   const stopPositions = () => [
     ...[...document.querySelectorAll('.intro-panel')].map(panel => panel.offsetTop + $('#intro').offsetTop),
     ...(state.flat ? [0] : [0, 1, 2]).map(milestoneY),
@@ -1750,8 +1885,18 @@ function setupInput() {
       if (state.intro < 0 && !steppers[primary[state.chapter]]?.root.hidden) steppers[primary[state.chapter]]?.step(direction);
       return;
     }
-    const stop = nextStop(stopPositions(), smooth.position, direction);
-    if (stop != null) smooth.to(stop);
+    // From the screen in view, not from where a running glide is heading: a second flick during the
+    // glide into a chapter cannot carry on past it.
+    const from = smooth.moving ? window.scrollY : smooth.position;
+    const stop = nextStop(stopPositions(), from, direction);
+    if (stop == null) return;
+    smooth.to(stop);
+    // Landing on a chapter's first screen: the glide takes ~0.85 s, then the chapter holds ~1 s before the next step.
+    const chapterTop = sections().slice(1).some(section => Math.abs(section.getBoundingClientRect().top + window.scrollY - stop) < 2);
+    if (chapterTop) {
+      wheelStep.holdUntil(performance.now() + 1900);
+      chapterPin = { y: stop, until: performance.now() + 1900 };
+    } else chapterPin = null;
   }, { passive: false });
   window.addEventListener('touchstart', () => smooth.cancel(), { passive: true });
   document.addEventListener('pointerdown', event => {

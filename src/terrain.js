@@ -129,10 +129,13 @@ async function loadAny(url, raw) {
 export function createTerrain(scene, { voxels: makeVoxels } = {}) {
   const root = new THREE.Group();
   root.visible = false;
-  scene.add(root);
+  // Turned about the vertical axis through the model's centre (root is centred on the origin).
+  const spinner = new THREE.Group();
+  spinner.add(root);
+  scene.add(spinner);
   const cut = new THREE.Plane(new THREE.Vector3(0, 0, -1), 1e9); // section plane, off by default
   const materials = [];
-  const state = { opacity: 0, target: 0, cut: 0, cutTarget: 0, bounds: null, loading: new Map(), loaded: new Set(), water: 0, waterTarget: 0 };
+  const state = { opacity: 0, target: 0, cut: 0, cutTarget: 0, bounds: null, loading: new Map(), loaded: new Set(), water: 0, waterTarget: 0, spin: 0, spinTarget: 0 };
   // Water voxels: the glacier's ice as water equivalent (× 0.9), stacked in each 100 m column from
   // the bedrock up, in the same 1'000'000 m³ (1 billion litre) cubes the rest of the story uses.
   let voxels = null;
@@ -217,11 +220,13 @@ export function createTerrain(scene, { voxels: makeVoxels } = {}) {
     get voxelCount() { return state.voxelCount ?? 0; },
     get bounds() { return state.bounds; },
     // show: 0…1 visibility · cut: 0 (whole mountain) … 1 (cut open through its middle)
-    set({ show = 0, cut: c = 0, water = 0 } = {}) { state.target = show; state.cutTarget = c; state.waterTarget = water; },
+    set({ show = 0, cut: c = 0, water = 0, spin = 0 } = {}) { state.target = show; state.cutTarget = c; state.waterTarget = water; state.spinTarget = spin; },
     update(dt, reduced, camera) {
       const k = reduced ? 1 : 1 - Math.exp(-dt * 3.5);
       state.opacity += (state.target - state.opacity) * k;
       state.cut += (state.cutTarget - state.cut) * k;
+      state.spin += (state.spinTarget - state.spin) * k;
+      spinner.rotation.y = state.spin;
       const before = state.water;
       state.water += (state.waterTarget - state.water) * (reduced ? 1 : 1 - Math.exp(-dt * 1.6));
       if (Math.abs(state.water - before) > 1e-4 || (voxels && voxels.mesh.count === 0 && state.water > 0.01)) writeVoxels();

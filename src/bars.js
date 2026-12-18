@@ -206,7 +206,7 @@ export function createBars(container, { onHover, onLeave, onPick } = {}) {
     level.select('line').attr('x1', g.left).attr('x2', g.right);
     level.select('text').attr('x', g.right).attr('y', -3).text(v => `${swiss(v, 0)} cubes`);
     const production = bars.find(d => d.parts.some(p => p.kind === 'water') && d.data?.scale === 2);
-    const labels = [{ y: 11, text: production ? `Switzerland · public production (${swiss(production.parts[0].cubes, 0)} billion L)` : 'Water equivalent · billion L' }];
+    const labels = [{ y: 11, text: production ? `Switzerland · water production (${swiss(production.parts[0].cubes, 0)} billion L)` : 'Water equivalent · billion L' }];
     header.selectAll('text').data(labels).join('text').attr('class', 'bar-axis-label')
       .attr('x', d => d.right ? g.right + (d.x ?? 0) : g.left).attr('text-anchor', d => d.right ? 'end' : 'start')
       .attr('y', d => d.y).text(d => d.text);

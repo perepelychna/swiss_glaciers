@@ -6,11 +6,11 @@
     <meta name="color-scheme" content="dark">
     <title>Glaciers, Cube by Cube</title>
     <meta name="description" content="An interactive story comparing urban water use in Zürich and Swiss public drinking-water production with the seasonal balances of five glaciers, based on GLAMOS observations.">
-    <script type="module" crossorigin src="./assets/prototype-bd4056d5.js"></script>
+    <script type="module" crossorigin src="./assets/prototype-80b97c77.js"></script>
     <link rel="modulepreload" crossorigin href="./assets/data-d9329322.js">
     <link rel="modulepreload" crossorigin href="./assets/load-5994b31e.js">
-    <link rel="modulepreload" crossorigin href="./assets/story-navigation-dae3c457.js">
-    <link rel="stylesheet" crossorigin href="./assets/prototype-5809e000.css">
+    <link rel="modulepreload" crossorigin href="./assets/story-navigation-f84a70d6.js">
+    <link rel="stylesheet" crossorigin href="./assets/prototype-e864bc56.css">
   </head>
   <body class="story-body">
     <a class="skip-link" href="#ch1">Skip the introduction</a>
@@ -58,7 +58,7 @@
         <div class="intro-panel" data-intro="2">
           <div class="intro-text left">
             <p class="intro-kicker">Stored water equivalent <span>/</span> <span id="intro-year">2024/25</span> estimate</p>
-            <p class="intro-big"><span id="intro-volume">11.8</span> <em>trillion litres</em></p>
+            <p class="intro-big"><span id="intro-volume">11.8</span> <em>trillion<br> litres</em></p>
             <p class="intro-lede small">Estimated water stored as ice in Great Aletsch Glacier, using its GLAMOS area. The relief illustrates the glacier’s shape separately.</p>
           </div>
         </div>
@@ -68,7 +68,7 @@
             <h1 class="intro-title">How much water<br>do <em>you use?</em></h1>
           </div>
         </div>
-        <p class="intro-cue" aria-hidden="true">↓ <span>Scroll to continue</span></p>
+        <p class="intro-cue" aria-hidden="true"><span>Scroll</span><span class="cue-arrow">↓</span></p>
       </section>
 
       <section class="chapter" id="ch1" data-chapter="0" aria-labelledby="ch1-title">
@@ -168,7 +168,7 @@
               <tr><th scope="row">Zürich municipal water use per resident</th><td>262 L/day · 95.63 m³ / 95,630 L per year</td><td>Municipal allocation per resident</td><td><a href="https://opendata.swiss/en/dataset/wasserverbrauch-pro-tag-und-kopf-liter/resource/e405521e-d9eb-415b-aa42-f9f4c3510c3e">Canton Zürich municipal rate</a>, including commerce and industry</td><td>2023</td></tr>
               <tr><th scope="row">Residents, City of Zürich</th><td>440’935</td><td>people</td><td><a href="https://statistik.admin.ch/de/news/2026-0167">FSO permanent resident population</a></td><td>2025</td></tr>
               <tr><th scope="row">Zürich, one year (estimate)</th><td>42,166,614.05 m³ / 42,166,614,050 L</td><td>Annual municipal estimate</td><td>2023 rate × 2025 population: 440’935 residents × 262 litres × 365 days. Cross-year modelled estimate</td><td>2023 rate · 2025 population</td></tr>
-              <tr><th scope="row">Switzerland, public drinking-water production</th><td>916,000,000 m³ / 916 billion L</td><td>Annual public production</td><td><a href="https://dam-api.bfs.admin.ch/hub/api/dam/assets/36768514/master#page=2">FSO environmental statistics</a>. Excludes self-supply by commerce, industry and agriculture</td><td>2024</td></tr>
+              <tr><th scope="row">Switzerland, public drinking-water production</th><td>916,000,000 m³ / 916 billion L</td><td>Annual water production</td><td><a href="https://dam-api.bfs.admin.ch/hub/api/dam/assets/36768514/master#page=2">FSO environmental statistics</a>. Excludes self-supply by commerce, industry and agriculture</td><td>2024</td></tr>
               <tr><th scope="row">Glacier ice stock (estimate)</th><td>per glacier and year</td><td>litres of water</td><td><a href="https://doi.org/10.1002/2014RG000470">Area–volume scaling</a> using GLAMOS area and a 0.90 density ratio. Stock is separate from seasonal and annual changes</td><td>each year</td></tr>
               <tr><th scope="row">One cube in this story (rounded)</th><td>1 billion</td><td>litres</td><td>A round unit: 100 × 100 × 100 m = 1 million m³, about 10’457 Zürich resident-years. Amounts are shown as whole cubes, the last cube partly filled; exact values are in the text.</td><td>–</td></tr>
             </tbody>

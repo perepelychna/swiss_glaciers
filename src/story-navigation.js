@@ -5,7 +5,7 @@ export function createWheelGate({ distance = 95, idle = 170, rest = 480 } = {}) 
   let sum = 0;
   let axis;
   let spent = false;
-  return (delta, inputAxis, now) => {
+  const gate = (delta, inputAxis, now) => {
     if (!delta) return 0;
     if (now - last > idle || axis !== inputAxis) {
       sum = 0;
@@ -21,6 +21,9 @@ export function createWheelGate({ distance = 95, idle = 170, rest = 480 } = {}) 
     ready = now + rest;
     return Math.sign(sum);
   };
+  // Hold the next step until `until` (e.g. after a chapter has settled on screen).
+  gate.holdUntil = until => { ready = Math.max(ready, until); };
+  return gate;
 }
 
 export function nextStop(stops, position, direction) {

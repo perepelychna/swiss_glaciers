@@ -798,6 +798,12 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
   let target = { cx: 0, halfH: 1, yW: -0.2, pivot: new THREE.Vector3(), reach: 1 };
   let columnCentres = []; // u of each column centre in columns mode
   let initialised = false;
+  // A flight: when the framing changes noticeably (another scale, Mountain ↔ Tower, another chapter),
+  // the camera glides from where it is to the new frame with an ease-in-out curve, rather than
+  // snapping towards it. Small changes (resize, hover) keep the quick follow.
+  let flight = null; // { from, t0, dur }
+  let lastFramed = null;
+  let lastIntro = false; // intro scenes (glacier model) keep their own quick zoom, also the hand-over to screen 01
   const zoom = { value: 1, target: 1 };
   // The 'lift': a vertical ride of the view (world metres up), to see a tower taller than the screen.
   const lift = { value: 0, target: 0 };
@@ -907,7 +913,25 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
       const pivot = spec.anchor ? new THREE.Vector3() : all.min ? all.min.clone().add(all.max).multiplyScalar(0.5) : viewRight.clone().multiplyScalar((all.l + all.r) / 2);
       target = { cx: (spec.anchor ?? (all.l + all.r) / 2) - ((safe.x0 + safe.x1) / 2) * halfH * aspect, halfH, yW, pivot, reach: reachOf(all) };
     }
+    planFlight();
     if (!keepPiles || spec.columns) applyPiles(false);
+  }
+
+  function planFlight() {
+    const prev = lastFramed;
+    const intro = Boolean(spec.terrain), wasIntro = lastIntro;
+    lastIntro = intro;
+    lastFramed = { cx: target.cx, halfH: target.halfH, yW: target.yW, pivot: target.pivot.clone() };
+    if (!prev || !initialised) return;
+    if (intro || wasIntro) { flight = null; return; }
+    const zoomStep = Math.abs(Math.log(target.halfH / prev.halfH));
+    const shift = Math.max(Math.abs(target.cx - prev.cx), target.pivot.distanceTo(prev.pivot)) / target.halfH;
+    if (zoomStep < 0.06 && shift < 0.08 && Math.abs(target.yW - prev.yW) < 0.06) return;
+    flight = {
+      from: { cx: frame.cx, halfH: frame.halfH, yW: frame.yW, pivot: frame.pivot.clone(), reach: frame.reach },
+      t0: performance.now(),
+      dur: Math.min(2.4, 1.2 + 0.3 * zoomStep + 0.4 * Math.min(1, shift)),
+    };
   }
 
   // Largest extent of the framed content, and of every tower that could be raised on this screen.
@@ -952,6 +976,7 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
     valleyState.target = 0; // the decorative line mountains are retired: never shown
     if (instant || !initialised) {
       Object.assign(frame, target, { pivot: target.pivot.clone() });
+      flight = null;
       buildingState.u = buildingState.uTarget;
       floors.forEach((mesh, i) => { mesh.userData.progress = i < buildingState.floors ? 1 : 0; });
       valleyState.opacity = valleyState.target;
@@ -1120,11 +1145,24 @@ export function createStage(host, { reducedMotion = () => false } = {}) {
     const reduced = reducedMotion();
     const t = now / 1000;
     const k = reduced ? 1 : 1 - Math.exp(-dt * 4.2);
-    frame.cx += (target.cx - frame.cx) * k;
-    frame.halfH = Math.exp(Math.log(frame.halfH) + (Math.log(target.halfH) - Math.log(frame.halfH)) * k);
-    frame.yW += (target.yW - frame.yW) * k;
-    frame.pivot.lerp(target.pivot, k);
-    frame.reach += (target.reach - frame.reach) * k;
+    if (flight && !reduced) {
+      const p = Math.min(1, (now - flight.t0) / 1000 / flight.dur);
+      const e = p < 0.5 ? 4 * p ** 3 : 1 - (-2 * p + 2) ** 3 / 2; // ease in and out
+      const f = flight.from;
+      frame.cx = f.cx + (target.cx - f.cx) * e;
+      frame.halfH = Math.exp(Math.log(f.halfH) + (Math.log(target.halfH) - Math.log(f.halfH)) * e);
+      frame.yW = f.yW + (target.yW - f.yW) * e;
+      frame.pivot.lerpVectors(f.pivot, target.pivot, e);
+      frame.reach = Math.max(f.reach, target.reach);
+      if (p >= 1) flight = null;
+    } else {
+      flight = null;
+      frame.cx += (target.cx - frame.cx) * k;
+      frame.halfH = Math.exp(Math.log(frame.halfH) + (Math.log(target.halfH) - Math.log(frame.halfH)) * k);
+      frame.yW += (target.yW - frame.yW) * k;
+      frame.pivot.lerp(target.pivot, k);
+      frame.reach += (target.reach - frame.reach) * k;
+    }
     orbit.pan.lerp(orbit.panT, reduced ? 1 : 1 - Math.exp(-dt * 14));
     zoom.value = reduced ? zoom.target : approach(zoom.value, zoom.target, 8, dt);
     lift.value = reduced ? lift.target : approach(lift.value, lift.target, 1.6, dt);
