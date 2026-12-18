@@ -1348,3 +1348,24 @@ body.in-intro[data-position]:not(.at-sources) .skip-explorer { opacity: 1; visib
 
 /* Screen 02 is taller, so it holds for longer while scrolling. */
 #ch5 { height: 180vh; } /* the stop itself is in story.js (setupChapterStop) */
+
+/* Laptop widths (1260–1799 px): the same anchored top bar, compacted so it fits between the brand and
+   Data — the first column is a fixed width (the formation pill keeps one x in every chapter), smaller
+   type and padding, and the 3D / 2D pair shares a narrower minimum. */
+@media (min-width: 1260px) and (max-width: 1799px) and (min-aspect-ratio: 105/100) {
+  .chapter .hud-head .controls, #ch6 .hud-head .controls { grid-template-columns: 232px auto minmax(0, 1fr); right: 112px; column-gap: 5px; }
+  .chapter .controls .controls-side { gap: 5px; }
+  .chapter .controls :is(.segmented, .stock-control, .view-btn) { font-size: 12px; }
+  .chapter .controls .segmented button { padding: 0 9px; }
+  .chapter .controls :is(.view-btn, .stock-control) { padding: 0 11px; gap: 6px; }
+  .chapter .controls .controls-side.after > .segmented { min-width: 196px; }
+  .chapter .controls .controls-side > * { flex-shrink: 0; }
+  /* Icon-only Fullscreen and Reset View (their text stays the accessible name); the base select
+     keeps its own label for screen readers, so the visible 'Tower base' caption can go. */
+  .chapter .controls .base-control > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .chapter .controls :is(.fullscreen-btn, [data-camera-control]) { font-size: 0; width: var(--tb-h, 38px); padding: 0; justify-content: center; }
+  .chapter .controls :is(.fullscreen-btn, [data-camera-control])::before { font-size: 15px; line-height: 1; }
+  .chapter .controls .fullscreen-btn::before { content: '⤢'; }
+  .chapter .controls .fullscreen-btn[aria-pressed="true"]::before { content: '⤡'; }
+  .chapter .controls [data-camera-control]::before { content: '↺'; font-size: 17px; }
+}

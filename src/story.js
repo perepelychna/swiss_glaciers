@@ -188,6 +188,7 @@ function buildControls() {
     reset.className = 'view-btn glass';
     reset.dataset.cameraControl = '';
     reset.textContent = 'Reset View';
+    reset.title = 'Reset View';
     reset.disabled = !stage;
     reset.addEventListener('click', () => stage?.resetView());
     controls.append(reset);
@@ -198,6 +199,7 @@ function buildControls() {
     button.type = 'button';
     button.className = 'view-btn glass fullscreen-btn';
     button.textContent = 'Fullscreen';
+    button.title = 'Fullscreen';
     button.setAttribute('aria-pressed', 'false');
     button.disabled = !document.fullscreenEnabled;
     button.addEventListener('click', async () => {
@@ -231,6 +233,7 @@ function buildControls() {
     for (const button of fullscreenButtons) {
       button.setAttribute('aria-pressed', String(Boolean(document.fullscreenElement)));
       button.textContent = document.fullscreenElement ? 'Exit Fullscreen' : 'Fullscreen';
+      button.title = button.textContent;
     }
     render({ instant: true });
   });
